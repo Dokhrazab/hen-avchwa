@@ -245,7 +245,7 @@ async function initMyRequests() {
         ${r.status === 'APPROVED'
           ? `<p><button class="receive-btn" data-id="${r.id}">Scan QR to receive</button></p>` : ''}
       </article>`).join('') || '<p>No requests yet.</p>';
-
+        }
 
   async function loadNotes() {
     const { data } = await sb.from('notifications').select('*')
