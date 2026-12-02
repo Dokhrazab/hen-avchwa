@@ -18,32 +18,50 @@ const msg = (el, text, ok = true) => {
 };
 
 // ---------- Auth & roles ----------
-async function getProfile() {
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return null;
-  const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
-  return data;
+const accessMessages = {
+  'sign-in': 'Please log in to continue.',
+  session: 'We couldn’t verify your session. Please try again.',
+  'profile-unavailable': 'We couldn’t load your account profile. Please try again or contact an administrator.',
+  'profile-missing': 'Your account is missing a profile. Contact an administrator for help.',
+  suspended: 'Your account is suspended. Contact an administrator for help.',
+};
+
+async function getAccess() {
+  try {
+    const { data, error } = await sb.auth.getUser();
+    if (error?.name === 'AuthSessionMissingError') return { reason: 'sign-in' };
+    if (error) return { reason: 'session' };
+    if (!data?.user) return { reason: 'sign-in' };
+
+    const { data: profile, error: profileError } = await sb.from('profiles')
+      .select('*').eq('id', data.user.id).maybeSingle();
+    if (profileError) return { reason: 'profile-unavailable' };
+    if (!profile) return { reason: 'profile-missing' };
+    if (profile.is_suspended) return { reason: 'suspended' };
+    return { profile };
+  } catch {
+    return { reason: 'session' };
+  }
 }
 
 // Blocks access to a page. Pass an array of allowed roles, or nothing for any logged-in user.
 async function guard(allowedRoles) {
-  const p = await getProfile();
-  if (!p || p.is_suspended) {
-    await sb.auth.signOut();
-    location.href = 'index.html';
+  const { profile, reason } = await getAccess();
+  if (!profile) {
+    location.replace(`index.html?access=${reason}`);
     return null;
   }
-  if (allowedRoles && !allowedRoles.includes(p.role)) {
+  if (allowedRoles && !allowedRoles.includes(profile.role)) {
     alert('You do not have access to this page.');
-    location.href = 'dashboard.html';
+    location.replace('dashboard.html');
     return null;
   }
-  if ($('#who')) $('#who').textContent = `${p.full_name} · ${p.role}`;
+  if ($('#who')) $('#who').textContent = `${profile.full_name} · ${profile.role}`;
   // Hide nav links the user is not allowed to see
   document.querySelectorAll('[data-roles]').forEach((el) => {
-    if (!el.dataset.roles.split(',').includes(p.role)) el.remove();
+    if (!el.dataset.roles.split(',').includes(profile.role)) el.remove();
   });
-  return p;
+  return profile;
 }
 
 async function logout() {
@@ -87,18 +105,18 @@ window.stopScanner = stopScanner;
 // PAGE: login (index.html)
 // ============================================================
 async function initLogin() {
-  if (await getProfile()) return (location.href = 'dashboard.html');
-
+  const submit = $('#submit');
   let mode = 'login';
   $('#toggle').onclick = () => {
     mode = mode === 'login' ? 'signup' : 'login';
     document.querySelectorAll('.signup-only').forEach((el) => (el.hidden = mode === 'login'));
-    $('#submit').textContent = mode === 'login' ? 'Log in' : 'Create account';
+    submit.textContent = mode === 'login' ? 'Log in' : 'Create account';
     $('#toggle').textContent = mode === 'login' ? 'No account? Sign up' : 'Have an account? Log in';
   };
 
   $('#auth-form').onsubmit = async (e) => {
     e.preventDefault();
+    if (submit.disabled) return;
     const email = $('#email').value.trim().toLowerCase();
     const password = $('#password').value;
 
@@ -106,26 +124,59 @@ async function initLogin() {
       return msg($('#msg'), `Please use your school email (${SCHOOL_EMAIL_DOMAIN}).`, false);
     }
 
-    if (mode === 'login') {
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return msg($('#msg'), error.message, false);
-      return (location.href = 'dashboard.html');
-    }
+    submit.disabled = true;
+    try {
+      if (mode === 'login') {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) return msg($('#msg'), error.message, false);
+        await continueToDashboard(true);
+        return;
+      }
 
-    const { data, error } = await sb.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: $('#full_name').value.trim(),
-          student_code: $('#student_code').value.trim(),
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: $('#full_name').value.trim(),
+            student_code: $('#student_code').value.trim(),
+          },
         },
-      },
-    });
-    if (error) return msg($('#msg'), error.message, false);
-    if (data.session) return (location.href = 'dashboard.html');
-    msg($('#msg'), 'Account created. Check your email to confirm, then log in.');
+      });
+      if (error) return msg($('#msg'), error.message, false);
+      if (data.session) {
+        await continueToDashboard(true);
+        return;
+      }
+      msg($('#msg'), 'Account created. Check your email to confirm, then log in.');
+    } catch {
+      msg($('#msg'), 'Couldn’t complete the request. Please try again.', false);
+    } finally {
+      submit.disabled = false;
+    }
   };
+
+  const redirectReason = new URLSearchParams(location.search).get('access');
+  if (Object.hasOwn(accessMessages, redirectReason)) {
+    msg($('#msg'), accessMessages[redirectReason], false);
+    return;
+  }
+
+  submit.disabled = true;
+  try {
+    await continueToDashboard(false);
+  } finally {
+    submit.disabled = false;
+  }
+
+  async function continueToDashboard(showSignInMessage) {
+    const { profile, reason } = await getAccess();
+    if (profile) {
+      location.replace('dashboard.html');
+    } else if (showSignInMessage || reason !== 'sign-in') {
+      msg($('#msg'), accessMessages[reason], false);
+    }
+  }
 }
 
 // ============================================================
