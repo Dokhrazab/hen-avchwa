@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Хэн авчваа: Custodian</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+</head>
+<body data-page="custodian">
+  <header class="topbar">
+    <a class="brand" href="dashboard.html">Хэн авчваа</a>
+    <nav>
+      <a href="dashboard.html">Equipment</a>
+      <a href="my-requests.html">My requests</a>
+      <a href="custodian.html" data-roles="CUSTODIAN,ADMIN">Custodian</a>
+      <a href="admin.html" data-roles="ADMIN">Admin</a>
+    </nav>
+    <span id="who"></span>
+    <button onclick="logout()">Log out</button>
+  </header>
+
+  <main>
+    <div id="scanner" hidden>
+      <div id="reader"></div>
+      <button onclick="stopScanner()">Cancel scan</button>
+    </div>
+
+    <section>
+      <h2>Register equipment</h2>
+      <form id="reg-form" class="panel">
+        <label>Name <input id="eq-name" required placeholder="Arduino Uno starter kit"></label>
+        <label>Category <input id="eq-category" required placeholder="Microcontroller"></label>
+        <label>Serial number <input id="eq-serial" required placeholder="SN-0042"></label>
+        <label>Initial status
+          <select id="eq-status">
+            <option value="AVAILABLE">Available</option>
+            <option value="REPAIR">Under repair</option>
+          </select>
+        </label>
+        <button type="submit">Register and generate QR</button>
+      </form>
+      <div id="qr-out"></div>
+    </section>
+
+    <section>
+      <h2>Receive a returned device</h2>
+      <button id="scan-return">Scan returned device</button>
+    </section>
+
+    <section>
+      <h2>Pending requests</h2>
+      <div id="pending" class="grid"></div>
+    </section>
+
+    <section>
+      <h2>All equipment</h2>
+      <div id="equipment" class="grid"></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
