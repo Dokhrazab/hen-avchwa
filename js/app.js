@@ -3,7 +3,7 @@
 // Each page sets <body data-page="..."> and this file runs the matching init function.
 // ============================================================
 
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const sb = window.supabase.createClient('https://hen-avchwa.netlify.app', 'sb_publishable_l7WZm8P2M_GdhaQwiO2XJA_SRkjrTk1');
 const page = document.body.dataset.page;
 
 // ---------- Helpers ----------
@@ -277,7 +277,7 @@ async function initMyRequests() {
         ${r.status === 'APPROVED'
           ? `<p><button class="receive-btn" data-id="${r.id}">Scan QR to receive</button></p>` : ''}
       </article>`).join('') || '<p>No requests yet.</p>';
-  }
+
 
   async function loadNotes() {
     const { data } = await sb.from('notifications').select('*')
