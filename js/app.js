@@ -3,7 +3,7 @@
 // Each page sets <body data-page="..."> and this file runs the matching init function.
 // ============================================================
 
-const sb = window.supabase.createClient('https://hen-avchwa.netlify.app', 'sb_publishable_l7WZm8P2M_GdhaQwiO2XJA_SRkjrTk1');
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const page = document.body.dataset.page;
 
 // ---------- Helpers ----------
