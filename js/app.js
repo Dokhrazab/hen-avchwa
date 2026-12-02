@@ -19,16 +19,34 @@ const msg = (el, text, ok = true) => {
 
 // ---------- Auth & roles ----------
 async function getProfile() {
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return null;
-  const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
+  const { data: { user }, error: userErr } = await sb.auth.getUser();
+  if (userErr || !user) {
+    alert('AUTH ERROR: ' + (userErr?.message || 'No user session'));
+    return null;
+  }
+  const { data, error } = await sb.from('profiles')
+    .select('*')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (error) {
+    alert('PROFILE ERROR: ' + error.message + ' | code: ' + error.code);
+    return null;
+  }
+  if (!data) {
+    alert('NO PROFILE ROW for user id: ' + user.id + ' email: ' + user.email);
+    return null;
+  }
   return data;
 }
 
 // Blocks access to a page. Pass an array of allowed roles, or nothing for any logged-in user.
 async function guard(allowedRoles) {
   const p = await getProfile();
-  if (!p || p.is_suspended) {
+  if (!p) {
+    location.href = 'index.html';
+    return null;
+  }
+  if (p.is_suspended) {
     await sb.auth.signOut();
     location.href = 'index.html';
     return null;
@@ -87,7 +105,11 @@ window.stopScanner = stopScanner;
 // PAGE: login (index.html)
 // ============================================================
 async function initLogin() {
-  if (await getProfile()) return (location.href = 'dashboard.html');
+  const { data: { user } } = await sb.auth.getUser();
+  if (user) {
+    const { data } = await sb.from('profiles').select('id').eq('id', user.id).maybeSingle();
+    if (data) return (location.href = 'dashboard.html');
+  }
 
   let mode = 'login';
   $('#toggle').onclick = () => {
@@ -231,7 +253,6 @@ async function initMyRequests() {
     $('#notes').innerHTML = (data || []).map((n) =>
       `<li class="${n.is_read ? '' : 'unread'}">${esc(n.message)} <small>${fmt(n.created_at)}</small></li>`
     ).join('') || '<li>No notifications.</li>';
-    // Mark as read after showing, so the unread highlight appears once
     await sb.from('notifications').update({ is_read: true })
       .eq('user_id', me.id).eq('is_read', false);
   }
@@ -289,7 +310,6 @@ async function registerEquipment(e) {
   }).select().single();
   if (error) return alert(errText(error));
 
-  // Unique QR code for this device (FR-03)
   const code = 'HA-' + crypto.randomUUID();
   const { error: qrErr } = await sb.from('equipment_qr').insert({ equipment_id: eq.id, qr_code: code });
   if (qrErr) return alert(errText(qrErr));
@@ -363,7 +383,6 @@ async function onMarkRepaired(ev) {
   if (error) alert(errText(error));
 }
 
-// FR-10: custodian scans the device as it is returned
 function scanReturn() {
   scanQR(async (code) => {
     const damaged = confirm('Is the device damaged or missing accessories?\nOK = yes, Cancel = no');
