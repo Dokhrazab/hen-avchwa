@@ -12,6 +12,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (d) => (d ? new Date(d).toLocaleString() : '—');
 const errText = (e) => e?.message || 'Something went wrong';
+// An approved device is held for 24 hours. Keep this in sync with expire_reservations() in the database.
+const pickupDeadline = (approvedAt) => new Date(new Date(approvedAt).getTime() + 24 * 60 * 60 * 1000);
 const msg = (el, text, ok = true) => {
   el.textContent = text;
   el.className = 'msg ' + (ok ? 'ok' : 'err');
@@ -217,6 +219,8 @@ async function initDashboard() {
         <span class="badge ${e.status.toLowerCase()}">${esc(e.status)}</span>
         ${e.status === 'IN_USE'
           ? `<p>With ${esc(names[e.current_holder] || 'someone')} · due ${fmt(e.due_date)}</p>` : ''}
+        ${e.status === 'RESERVED'
+          ? `<p>Reserved for ${esc(names[e.current_holder] || 'someone')} · waiting for pickup</p>` : ''}
         ${e.status === 'AVAILABLE'
           ? `<p><button class="req-btn" data-id="${e.id}" data-name="${esc(e.name)}">Request</button></p>` : ''}
       </article>`).join('') : '<p>No equipment found.</p>';
@@ -242,10 +246,14 @@ async function initMyRequests() {
         <p class="muted">${esc(r.purpose)} · ${r.days} day(s) · requested ${fmt(r.created_at)}</p>
         <span class="badge ${r.status.toLowerCase()}">${r.status}</span>
         ${r.due_date ? `<p>Return by ${fmt(r.due_date)}</p>` : ''}
+        ${r.status === 'APPROVED' && r.approved_at
+          ? `<p>Reserved for you. Pick it up before ${fmt(pickupDeadline(r.approved_at))}.</p>` : ''}
         ${r.status === 'APPROVED'
           ? `<p><button class="receive-btn" data-id="${r.id}">Scan QR to receive</button></p>` : ''}
+        ${r.status === 'PENDING' || r.status === 'APPROVED'
+          ? `<p><button class="danger cancel-btn" data-id="${r.id}">Cancel request</button></p>` : ''}
       </article>`).join('') || '<p>No requests yet.</p>';
-        }
+  }
 
   async function loadNotes() {
     const { data } = await sb.from('notifications').select('*')
@@ -257,7 +265,14 @@ async function initMyRequests() {
       .eq('user_id', me.id).eq('is_read', false);
   }
 
-  $('#requests').onclick = (ev) => {
+  $('#requests').onclick = async (ev) => {
+    const c = ev.target.closest('.cancel-btn');
+    if (c) {
+      if (!confirm('Cancel this request?')) return;
+      const { error } = await sb.rpc('cancel_request', { p_request_id: Number(c.dataset.id) });
+      if (error) alert(errText(error));
+      return loadRequests();
+    }
     const b = ev.target.closest('.receive-btn');
     if (!b) return;
     scanQR(async (code) => {
@@ -288,15 +303,20 @@ async function initCustodian() {
 
   $('#reg-form').onsubmit = registerEquipment;
   $('#pending').onclick = onDecision;
+  $('#approved').onclick = onCancelReservation;
   $('#equipment').onclick = onMarkRepaired;
   $('#scan-return').onclick = scanReturn;
 
   sb.channel('custodian')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'borrow_requests' }, loadPending)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'borrow_requests' }, () => {
+      loadPending();
+      loadApproved();
+    })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment' }, loadEquipment)
     .subscribe();
 
   await loadPending();
+  await loadApproved();
   await loadEquipment();
 }
 
@@ -349,6 +369,35 @@ async function onDecision(ev) {
   });
   if (error) alert(errText(error));
   loadPending();
+  loadApproved();
+  loadEquipment();
+}
+
+// Approved requests: the device is RESERVED and waiting for the borrower to scan its QR code.
+async function loadApproved() {
+  const { data, error } = await sb.from('borrow_requests')
+    .select('*, equipment(name), borrower:profiles!borrower_id(full_name)')
+    .eq('status', 'APPROVED')
+    .order('approved_at');
+  if (error) return alert(errText(error));
+
+  $('#approved').innerHTML = data.length ? data.map((r) => `
+    <article class="card">
+      <h3>${esc(r.equipment?.name)}</h3>
+      <p>Reserved for ${esc(r.borrower?.full_name)}</p>
+      <p class="muted">${r.approved_at ? `Pick up before ${fmt(pickupDeadline(r.approved_at))}` : ''}</p>
+      <button class="danger" data-cancel="${r.id}">Cancel reservation</button>
+    </article>`).join('') : '<p>Nothing is waiting for pickup.</p>';
+}
+
+async function onCancelReservation(ev) {
+  const b = ev.target.closest('button[data-cancel]');
+  if (!b) return;
+  if (!confirm('Cancel this reservation and release the device?')) return;
+  const { error } = await sb.rpc('cancel_request', { p_request_id: Number(b.dataset.cancel) });
+  if (error) alert(errText(error));
+  loadApproved();
+  loadEquipment();
 }
 
 async function loadEquipment() {
