@@ -78,6 +78,8 @@ button.link { background: none; color: var(--accent); }
 }
 .badge.available, .badge.approved, .badge.completed { background: #d7f5e3; color: #14703a; }
 .badge.in_use, .badge.pending { background: #fff1cc; color: #8a5a00; }
+.badge.reserved { background: #dbe7ff; color: #1c4fb8; }
+.badge.cancelled { background: #e5e7eb; color: #4b5563; }
 .badge.repair, .badge.rejected { background: #fde0e0; color: #9b1c1c; }
 
 /* Messages */
