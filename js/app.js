@@ -37,7 +37,10 @@ async function getAccess() {
       .select('*').eq('id', data.user.id).maybeSingle();
     if (profileError) return { reason: 'profile-unavailable' };
     if (!profile) return { reason: 'profile-missing' };
-    if (profile.is_suspended) return { reason: 'suspended' };
+    if (profile.is_suspended) {
+      await sb.auth.signOut().catch(() => {});
+      return { reason: 'suspended' };
+    }
     return { profile };
   } catch {
     return { reason: 'session' };
@@ -282,7 +285,6 @@ async function initMyRequests() {
     $('#notes').innerHTML = (data || []).map((n) =>
       `<li class="${n.is_read ? '' : 'unread'}">${esc(n.message)} <small>${fmt(n.created_at)}</small></li>`
     ).join('') || '<li>No notifications.</li>';
-    // Mark as read after showing, so the unread highlight appears once
     await sb.from('notifications').update({ is_read: true })
       .eq('user_id', me.id).eq('is_read', false);
   }
@@ -340,7 +342,6 @@ async function registerEquipment(e) {
   }).select().single();
   if (error) return alert(errText(error));
 
-  // Unique QR code for this device (FR-03)
   const code = 'HA-' + crypto.randomUUID();
   const { error: qrErr } = await sb.from('equipment_qr').insert({ equipment_id: eq.id, qr_code: code });
   if (qrErr) return alert(errText(qrErr));
@@ -414,7 +415,6 @@ async function onMarkRepaired(ev) {
   if (error) alert(errText(error));
 }
 
-// FR-10: custodian scans the device as it is returned
 function scanReturn() {
   scanQR(async (code) => {
     const damaged = confirm('Is the device damaged or missing accessories?\nOK = yes, Cancel = no');
