@@ -208,14 +208,10 @@ async function initDashboard() {
       p_equipment_id: Number($('#req-form').dataset.eq),
       p_purpose: $('#req-purpose').value.trim(),
       p_days: Number($('#req-days').value),
-      p_pickup_location: $('#req-location').value.trim(),
-      p_teacher_name: $('#req-teacher').value.trim(),
     });
     $('#req-dialog').close();
     if (error) return alert(errText(error));
     $('#req-purpose').value = '';
-    $('#req-location').value = '';
-    $('#req-teacher').value = '';
     alert(data === 'PENDING'
       ? 'Request sent! Track it under "My requests".'
       : 'Sorry, this item is not available. The request was automatically rejected.');
@@ -277,7 +273,7 @@ async function initMyRequests() {
         <h3>${esc(r.equipment?.name)}</h3>
         <p class="muted">${esc(r.purpose)} · ${r.days} day(s) · requested ${fmt(r.created_at)}</p>
         <span class="badge ${r.status.toLowerCase()}">${r.status}</span>
-        ${r.pickup_location ? `<p class="muted">Pickup: ${esc(r.pickup_location)} · Teacher: ${esc(r.teacher_name)}</p>` : ''}
+        ${r.pickup_location ? `<p>Pick up at: <b>${esc(r.pickup_location)}</b> · Teacher: <b>${esc(r.teacher_name)}</b></p>` : ''}
         ${r.due_date ? `<p>Return by ${fmt(r.due_date)}</p>` : ''}
         ${r.status === 'APPROVED'
           ? `<p><button class="receive-btn" data-id="${r.id}">Scan QR to receive</button></p>` : ''}
@@ -394,7 +390,6 @@ async function loadPending() {
       <h3>${esc(r.equipment?.name)}</h3>
       <p>${esc(r.borrower?.full_name)} · trust score <b>${r.borrower?.trust_score}</b>/100</p>
       <p class="muted">Purpose: ${esc(r.purpose)} · ${r.days} day(s)</p>
-      <p>Pickup: <b>${esc(r.pickup_location || '—')}</b> · Teacher: <b>${esc(r.teacher_name || '—')}</b></p>
       <button data-id="${r.id}" data-approve="true">Approve</button>
       <button class="danger" data-id="${r.id}" data-approve="false">Reject</button>
     </article>`).join('') : '<p>No pending requests.</p>';
@@ -403,9 +398,19 @@ async function loadPending() {
 async function onDecision(ev) {
   const b = ev.target.closest('button[data-id]');
   if (!b) return;
+  const approve = b.dataset.approve === 'true';
+  let location = '', teacher = '';
+  if (approve) {
+    location = (prompt('Pickup location (e.g. Uni door number 90):') || '').trim();
+    if (!location) return alert('Approval cancelled: pickup location is required.');
+    teacher = (prompt('Teacher name:') || '').trim();
+    if (!teacher) return alert('Approval cancelled: teacher name is required.');
+  }
   const { error } = await sb.rpc('decide_request', {
     p_request_id: Number(b.dataset.id),
-    p_approve: b.dataset.approve === 'true',
+    p_approve: approve,
+    p_pickup_location: location,
+    p_teacher_name: teacher,
   });
   if (error) alert(errText(error));
   loadPending();
