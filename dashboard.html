@@ -26,7 +26,6 @@
       <select id="filter">
         <option value="">All statuses</option>
         <option value="AVAILABLE">Available</option>
-        <option value="RESERVED">Reserved</option>
         <option value="IN_USE">In use</option>
         <option value="REPAIR">Under repair</option>
       </select>
@@ -40,6 +39,12 @@
       <h2 id="req-title">Request equipment</h2>
       <label>Class or purpose
         <input id="req-purpose" required placeholder="e.g. Physics lab project">
+      </label>
+      <label>Pickup location
+        <input id="req-location" required placeholder="e.g. Uni door number 90">
+      </label>
+      <label>Teacher name
+        <input id="req-teacher" required placeholder="e.g. Bat-Erdene">
       </label>
       <label>Number of days (1 to 7)
         <input id="req-days" type="number" min="1" max="7" value="3" required>

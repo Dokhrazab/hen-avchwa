@@ -12,58 +12,59 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (d) => (d ? new Date(d).toLocaleString() : '—');
 const errText = (e) => e?.message || 'Something went wrong';
-// An approved device is held for 24 hours. Keep this in sync with expire_reservations() in the database.
-const pickupDeadline = (approvedAt) => new Date(new Date(approvedAt).getTime() + 24 * 60 * 60 * 1000);
 const msg = (el, text, ok = true) => {
   el.textContent = text;
   el.className = 'msg ' + (ok ? 'ok' : 'err');
 };
 
 // ---------- Auth & roles ----------
-async function getProfile() {
-  const { data: { user }, error: userErr } = await sb.auth.getUser();
-  if (userErr || !user) {
-    alert('AUTH ERROR: ' + (userErr?.message || 'No user session'));
-    return null;
+const accessMessages = {
+  'sign-in': 'Please log in to continue.',
+  session: 'We couldn’t verify your session. Please try again.',
+  'profile-unavailable': 'We couldn’t load your account profile. Please try again or contact an administrator.',
+  'profile-missing': 'Your account is missing a profile. Contact an administrator for help.',
+  suspended: 'Your account is suspended. Contact an administrator for help.',
+};
+
+async function getAccess() {
+  try {
+    const { data, error } = await sb.auth.getUser();
+    if (error?.name === 'AuthSessionMissingError') return { reason: 'sign-in' };
+    if (error) return { reason: 'session' };
+    if (!data?.user) return { reason: 'sign-in' };
+
+    const { data: profile, error: profileError } = await sb.from('profiles')
+      .select('*').eq('id', data.user.id).maybeSingle();
+    if (profileError) return { reason: 'profile-unavailable' };
+    if (!profile) return { reason: 'profile-missing' };
+    if (profile.is_suspended) {
+      await sb.auth.signOut().catch(() => {});
+      return { reason: 'suspended' };
+    }
+    return { profile };
+  } catch {
+    return { reason: 'session' };
   }
-  const { data, error } = await sb.from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .maybeSingle();
-  if (error) {
-    alert('PROFILE ERROR: ' + error.message + ' | code: ' + error.code);
-    return null;
-  }
-  if (!data) {
-    alert('NO PROFILE ROW for user id: ' + user.id + ' email: ' + user.email);
-    return null;
-  }
-  return data;
 }
 
 // Blocks access to a page. Pass an array of allowed roles, or nothing for any logged-in user.
 async function guard(allowedRoles) {
-  const p = await getProfile();
-  if (!p) {
-    location.href = 'index.html';
+  const { profile, reason } = await getAccess();
+  if (!profile) {
+    location.replace(`index.html?access=${reason}`);
     return null;
   }
-  if (p.is_suspended) {
-    await sb.auth.signOut();
-    location.href = 'index.html';
-    return null;
-  }
-  if (allowedRoles && !allowedRoles.includes(p.role)) {
+  if (allowedRoles && !allowedRoles.includes(profile.role)) {
     alert('You do not have access to this page.');
-    location.href = 'dashboard.html';
+    location.replace('dashboard.html');
     return null;
   }
-  if ($('#who')) $('#who').textContent = `${p.full_name} · ${p.role}`;
+  if ($('#who')) $('#who').textContent = `${profile.full_name} · ${profile.role}`;
   // Hide nav links the user is not allowed to see
   document.querySelectorAll('[data-roles]').forEach((el) => {
-    if (!el.dataset.roles.split(',').includes(p.role)) el.remove();
+    if (!el.dataset.roles.split(',').includes(profile.role)) el.remove();
   });
-  return p;
+  return profile;
 }
 
 async function logout() {
@@ -107,22 +108,18 @@ window.stopScanner = stopScanner;
 // PAGE: login (index.html)
 // ============================================================
 async function initLogin() {
-  const { data: { user } } = await sb.auth.getUser();
-  if (user) {
-    const { data } = await sb.from('profiles').select('id').eq('id', user.id).maybeSingle();
-    if (data) return (location.href = 'dashboard.html');
-  }
-
+  const submit = $('#submit');
   let mode = 'login';
   $('#toggle').onclick = () => {
     mode = mode === 'login' ? 'signup' : 'login';
     document.querySelectorAll('.signup-only').forEach((el) => (el.hidden = mode === 'login'));
-    $('#submit').textContent = mode === 'login' ? 'Log in' : 'Create account';
+    submit.textContent = mode === 'login' ? 'Log in' : 'Create account';
     $('#toggle').textContent = mode === 'login' ? 'No account? Sign up' : 'Have an account? Log in';
   };
 
   $('#auth-form').onsubmit = async (e) => {
     e.preventDefault();
+    if (submit.disabled) return;
     const email = $('#email').value.trim().toLowerCase();
     const password = $('#password').value;
 
@@ -130,26 +127,59 @@ async function initLogin() {
       return msg($('#msg'), `Please use your school email (${SCHOOL_EMAIL_DOMAIN}).`, false);
     }
 
-    if (mode === 'login') {
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return msg($('#msg'), error.message, false);
-      return (location.href = 'dashboard.html');
-    }
+    submit.disabled = true;
+    try {
+      if (mode === 'login') {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) return msg($('#msg'), error.message, false);
+        await continueToDashboard(true);
+        return;
+      }
 
-    const { data, error } = await sb.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: $('#full_name').value.trim(),
-          student_code: $('#student_code').value.trim(),
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            full_name: $('#full_name').value.trim(),
+            student_code: $('#student_code').value.trim(),
+          },
         },
-      },
-    });
-    if (error) return msg($('#msg'), error.message, false);
-    if (data.session) return (location.href = 'dashboard.html');
-    msg($('#msg'), 'Account created. Check your email to confirm, then log in.');
+      });
+      if (error) return msg($('#msg'), error.message, false);
+      if (data.session) {
+        await continueToDashboard(true);
+        return;
+      }
+      msg($('#msg'), 'Account created. Check your email to confirm, then log in.');
+    } catch {
+      msg($('#msg'), 'Couldn’t complete the request. Please try again.', false);
+    } finally {
+      submit.disabled = false;
+    }
   };
+
+  const redirectReason = new URLSearchParams(location.search).get('access');
+  if (Object.hasOwn(accessMessages, redirectReason)) {
+    msg($('#msg'), accessMessages[redirectReason], false);
+    return;
+  }
+
+  submit.disabled = true;
+  try {
+    await continueToDashboard(false);
+  } finally {
+    submit.disabled = false;
+  }
+
+  async function continueToDashboard(showSignInMessage) {
+    const { profile, reason } = await getAccess();
+    if (profile) {
+      location.replace('dashboard.html');
+    } else if (showSignInMessage || reason !== 'sign-in') {
+      msg($('#msg'), accessMessages[reason], false);
+    }
+  }
 }
 
 // ============================================================
@@ -219,8 +249,6 @@ async function initDashboard() {
         <span class="badge ${e.status.toLowerCase()}">${esc(e.status)}</span>
         ${e.status === 'IN_USE'
           ? `<p>With ${esc(names[e.current_holder] || 'someone')} · due ${fmt(e.due_date)}</p>` : ''}
-        ${e.status === 'RESERVED'
-          ? `<p>Reserved for ${esc(names[e.current_holder] || 'someone')} · waiting for pickup</p>` : ''}
         ${e.status === 'AVAILABLE'
           ? `<p><button class="req-btn" data-id="${e.id}" data-name="${esc(e.name)}">Request</button></p>` : ''}
       </article>`).join('') : '<p>No equipment found.</p>';
@@ -245,15 +273,12 @@ async function initMyRequests() {
         <h3>${esc(r.equipment?.name)}</h3>
         <p class="muted">${esc(r.purpose)} · ${r.days} day(s) · requested ${fmt(r.created_at)}</p>
         <span class="badge ${r.status.toLowerCase()}">${r.status}</span>
+        ${r.pickup_location ? `<p>Pick up at: <b>${esc(r.pickup_location)}</b> · Teacher: <b>${esc(r.teacher_name)}</b></p>` : ''}
         ${r.due_date ? `<p>Return by ${fmt(r.due_date)}</p>` : ''}
-        ${r.status === 'APPROVED' && r.approved_at
-          ? `<p>Reserved for you. Pick it up before ${fmt(pickupDeadline(r.approved_at))}.</p>` : ''}
         ${r.status === 'APPROVED'
           ? `<p><button class="receive-btn" data-id="${r.id}">Scan QR to receive</button></p>` : ''}
-        ${r.status === 'PENDING' || r.status === 'APPROVED'
-          ? `<p><button class="danger cancel-btn" data-id="${r.id}">Cancel request</button></p>` : ''}
       </article>`).join('') || '<p>No requests yet.</p>';
-  }
+        }
 
   async function loadNotes() {
     const { data } = await sb.from('notifications').select('*')
@@ -265,14 +290,7 @@ async function initMyRequests() {
       .eq('user_id', me.id).eq('is_read', false);
   }
 
-  $('#requests').onclick = async (ev) => {
-    const c = ev.target.closest('.cancel-btn');
-    if (c) {
-      if (!confirm('Cancel this request?')) return;
-      const { error } = await sb.rpc('cancel_request', { p_request_id: Number(c.dataset.id) });
-      if (error) alert(errText(error));
-      return loadRequests();
-    }
+  $('#requests').onclick = (ev) => {
     const b = ev.target.closest('.receive-btn');
     if (!b) return;
     scanQR(async (code) => {
@@ -303,21 +321,38 @@ async function initCustodian() {
 
   $('#reg-form').onsubmit = registerEquipment;
   $('#pending').onclick = onDecision;
-  $('#approved').onclick = onCancelReservation;
   $('#equipment').onclick = onMarkRepaired;
   $('#scan-return').onclick = scanReturn;
 
   sb.channel('custodian')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'borrow_requests' }, () => {
-      loadPending();
-      loadApproved();
-    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'borrow_requests' }, () => { loadPending(); loadLog(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment' }, loadEquipment)
     .subscribe();
 
   await loadPending();
-  await loadApproved();
+  await loadLog();
   await loadEquipment();
+}
+
+// Who took what: every handover and return, newest first
+async function loadLog() {
+  const { data, error } = await sb.from('transactions')
+    .select(`*, equipment(name, serial_no),
+             borrower:profiles!borrower_id(full_name, student_code),
+             request:borrow_requests!request_id(pickup_location, teacher_name)`)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) return alert(errText(error));
+
+  $('#log').innerHTML = data.length ? data.map((t) => `
+    <tr>
+      <td>${fmt(t.created_at)}</td>
+      <td><span class="badge ${t.type === 'HANDOVER' ? 'in_use' : 'available'}">${t.type === 'HANDOVER' ? 'TAKEN' : 'RETURNED'}</span></td>
+      <td>${esc(t.equipment?.name)}<br><small>SN ${esc(t.equipment?.serial_no)}${t.condition_note ? ' · ' + esc(t.condition_note) : ''}</small></td>
+      <td>${esc(t.borrower?.full_name)}<br><small>${esc(t.borrower?.student_code || '')}</small></td>
+      <td>${esc(t.request?.pickup_location || '—')}</td>
+      <td>${esc(t.request?.teacher_name || '—')}</td>
+    </tr>`).join('') : '<tr><td colspan="6">No activity yet.</td></tr>';
 }
 
 async function registerEquipment(e) {
@@ -363,41 +398,22 @@ async function loadPending() {
 async function onDecision(ev) {
   const b = ev.target.closest('button[data-id]');
   if (!b) return;
+  const approve = b.dataset.approve === 'true';
+  let location = '', teacher = '';
+  if (approve) {
+    location = (prompt('Pickup location (e.g. Uni door number 90):') || '').trim();
+    if (!location) return alert('Approval cancelled: pickup location is required.');
+    teacher = (prompt('Teacher name:') || '').trim();
+    if (!teacher) return alert('Approval cancelled: teacher name is required.');
+  }
   const { error } = await sb.rpc('decide_request', {
     p_request_id: Number(b.dataset.id),
-    p_approve: b.dataset.approve === 'true',
+    p_approve: approve,
+    p_pickup_location: location,
+    p_teacher_name: teacher,
   });
   if (error) alert(errText(error));
   loadPending();
-  loadApproved();
-  loadEquipment();
-}
-
-// Approved requests: the device is RESERVED and waiting for the borrower to scan its QR code.
-async function loadApproved() {
-  const { data, error } = await sb.from('borrow_requests')
-    .select('*, equipment(name), borrower:profiles!borrower_id(full_name)')
-    .eq('status', 'APPROVED')
-    .order('approved_at');
-  if (error) return alert(errText(error));
-
-  $('#approved').innerHTML = data.length ? data.map((r) => `
-    <article class="card">
-      <h3>${esc(r.equipment?.name)}</h3>
-      <p>Reserved for ${esc(r.borrower?.full_name)}</p>
-      <p class="muted">${r.approved_at ? `Pick up before ${fmt(pickupDeadline(r.approved_at))}` : ''}</p>
-      <button class="danger" data-cancel="${r.id}">Cancel reservation</button>
-    </article>`).join('') : '<p>Nothing is waiting for pickup.</p>';
-}
-
-async function onCancelReservation(ev) {
-  const b = ev.target.closest('button[data-cancel]');
-  if (!b) return;
-  if (!confirm('Cancel this reservation and release the device?')) return;
-  const { error } = await sb.rpc('cancel_request', { p_request_id: Number(b.dataset.cancel) });
-  if (error) alert(errText(error));
-  loadApproved();
-  loadEquipment();
 }
 
 async function loadEquipment() {
@@ -444,6 +460,7 @@ function scanReturn() {
     alert(error ? errText(error) : `Return recorded. New device status: ${data}`);
     loadEquipment();
     loadPending();
+    loadLog();
   });
 }
 
