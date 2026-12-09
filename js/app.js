@@ -176,7 +176,9 @@ async function initLogin() {
 // ХУУДАС: төхөөрөмжийн жагсаалт (dashboard.html)  FR-04, FR-05
 // ============================================================
 async function initDashboard() {
-  if (!(await guard())) return;
+  const me = await guard();
+  if (!me) return;
+  const isStaff = ['CUSTODIAN', 'ADMIN'].includes(me.role);
 
   const search = $('#search');
   const filter = $('#filter');
@@ -245,7 +247,7 @@ async function initDashboard() {
         <span class="badge ${e.status.toLowerCase()}">${esc(st(e.status))}</span>
         ${e.status === 'IN_USE'
           ? `<p>Эзэмшигч: ${esc(names[e.current_holder] || 'тодорхойгүй')} · буцаах хугацаа ${fmt(e.due_date)}</p>` : ''}
-        ${e.status === 'AVAILABLE'
+        ${e.status === 'AVAILABLE' && !isStaff
           ? `<p><button class="req-btn" data-id="${e.id}" data-name="${esc(e.name)}">Хүсэлт илгээх</button></p>` : ''}
         ${e.status === 'REPAIR'
           ? `<p class="muted">Засварт байгаа тул хүсэлт илгээх боломжгүй.</p>` : ''}
