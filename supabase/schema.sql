@@ -53,6 +53,12 @@ create table transactions (
 create view public_profiles as select id, full_name from profiles;
 grant select on public_profiles to authenticated;
 
+-- Table-level permissions for authenticated users (RLS policies still apply row-level)
+grant select, update on profiles to authenticated;
+grant select, insert, update on equipment to authenticated;
+grant select, update on borrow_requests to authenticated;
+grant select on transactions to authenticated;
+
 -- 2. HELPERS ---------------------------------------------------
 
 -- Returns the role of the logged-in user, or null if suspended/not logged in.

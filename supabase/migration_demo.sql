@@ -173,3 +173,9 @@ revoke execute on function create_borrow_request(bigint, text, int) from anon;
 revoke execute on function decide_request(bigint, boolean) from anon;
 revoke execute on function handover(bigint) from anon;
 revoke execute on function process_return(bigint, text, boolean) from anon;
+
+-- 12. Table-level permissions for authenticated users (RLS policies still apply row-level)
+grant select, update on profiles to authenticated;
+grant select, insert, update on equipment to authenticated;
+grant select, update on borrow_requests to authenticated;
+grant select on transactions to authenticated;
