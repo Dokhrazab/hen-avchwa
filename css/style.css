@@ -69,7 +69,6 @@ button.link { background: none; color: var(--accent); }
   box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
 .muted, small { color: var(--muted); }
-.qr img { margin-top: 8px; border-radius: 6px; }
 
 /* Status badges */
 .badge {
@@ -78,8 +77,6 @@ button.link { background: none; color: var(--accent); }
 }
 .badge.available, .badge.approved, .badge.completed { background: #d7f5e3; color: #14703a; }
 .badge.in_use, .badge.pending { background: #fff1cc; color: #8a5a00; }
-.badge.reserved { background: #dbe7ff; color: #1c4fb8; }
-.badge.cancelled { background: #e5e7eb; color: #4b5563; }
 .badge.repair, .badge.rejected { background: #fde0e0; color: #9b1c1c; }
 
 /* Messages */
@@ -99,27 +96,6 @@ table {
 }
 th, td { padding: 10px; border-bottom: 1px solid #eef0f5; text-align: left; font-size: 14px; }
 
-/* Admin stats */
-.stats { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
-.stat {
-  background: var(--card); padding: 16px 24px; border-radius: 12px;
-  font-size: 28px; font-weight: 700;
-}
-.stat span { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
-
-/* Notifications */
-.notes { list-style: none; padding: 0; }
-.notes li { background: var(--card); padding: 10px 14px; border-radius: 8px; margin-bottom: 8px; }
-.unread { border-left: 4px solid var(--accent); font-weight: 600; }
-
-/* QR scanner box */
-#scanner {
-  background: #000; color: #fff; padding: 12px; border-radius: 12px;
-  margin: 12px 0; max-width: 420px;
-}
-#scanner button { width: 100%; margin-top: 8px; }
-
-/* Request dialog */
 dialog {
   border: 0; border-radius: 12px; padding: 24px; width: 90%; max-width: 420px;
   box-shadow: 0 10px 40px rgba(0,0,0,0.25);

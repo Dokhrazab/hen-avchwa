@@ -12,8 +12,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (d) => (d ? new Date(d).toLocaleString() : '—');
 const errText = (e) => e?.message || 'Something went wrong';
-// An approved device is held for 24 hours. Keep this in sync with expire_reservations() in the database.
-const pickupDeadline = (approvedAt) => new Date(new Date(approvedAt).getTime() + 24 * 60 * 60 * 1000);
+
 const msg = (el, text, ok = true) => {
   el.textContent = text;
   el.className = 'msg ' + (ok ? 'ok' : 'err');
@@ -72,39 +71,10 @@ async function logout() {
 }
 window.logout = logout;
 
-// ---------- QR scanning (uses the phone or laptop camera) ----------
-let scanner = null;
-
-async function scanQR(onCode) {
-  $('#scanner').hidden = false;
-  scanner = new Html5Qrcode('reader');
-  try {
-    await scanner.start(
-      { facingMode: 'environment' },
-      { fps: 10, qrbox: 220 },
-      async (text) => {
-        await stopScanner();
-        onCode(text);
-      }
-    );
-  } catch (e) {
-    await stopScanner();
-    alert('Camera unavailable: ' + errText(e));
-  }
-}
-
-async function stopScanner() {
-  if (scanner) {
-    try { await scanner.stop(); await scanner.clear(); } catch (e) { /* already stopped */ }
-    scanner = null;
-  }
-  const box = $('#scanner');
-  if (box) box.hidden = true;
-}
-window.stopScanner = stopScanner;
-
 // ============================================================
 // PAGE: login (index.html)
+// Demo auth: username (any text) + any password.
+// email = sanitized username + "@demo.local", password = DEMO_PASSWORD constant.
 // ============================================================
 async function initLogin() {
   const { data: { user } } = await sb.auth.getUser();
@@ -113,42 +83,40 @@ async function initLogin() {
     if (data) return (location.href = 'dashboard.html');
   }
 
-  let mode = 'login';
-  $('#toggle').onclick = () => {
-    mode = mode === 'login' ? 'signup' : 'login';
-    document.querySelectorAll('.signup-only').forEach((el) => (el.hidden = mode === 'login'));
-    $('#submit').textContent = mode === 'login' ? 'Log in' : 'Create account';
-    $('#toggle').textContent = mode === 'login' ? 'No account? Sign up' : 'Have an account? Log in';
-  };
-
   $('#auth-form').onsubmit = async (e) => {
     e.preventDefault();
-    const email = $('#email').value.trim().toLowerCase();
-    const password = $('#password').value;
+    const username = $('#username').value.trim();
+    const msgEl = $('#msg');
 
-    if (!email.endsWith(SCHOOL_EMAIL_DOMAIN)) {
-      return msg($('#msg'), `Please use your school email (${SCHOOL_EMAIL_DOMAIN}).`, false);
+    if (!username) {
+      return msg(msgEl, 'Please enter a username.', false);
     }
 
-    if (mode === 'login') {
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return msg($('#msg'), error.message, false);
-      return (location.href = 'dashboard.html');
+    // Sanitize username into a safe local-part for the email
+    const local = username.toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (!local) {
+      return msg(msgEl, 'Username must contain letters, digits, or dashes.', false);
+    }
+    const email = local + '@demo.local';
+
+    // Try signing in first; if the user doesn't exist, create them then sign in.
+    let { error } = await sb.auth.signInWithPassword({ email, password: DEMO_PASSWORD });
+
+    if (error && error.message.includes('Invalid login')) {
+      const { error: signUpError } = await sb.auth.signUp({
+        email,
+        password: DEMO_PASSWORD,
+        options: { data: { full_name: username } },
+      });
+      if (signUpError) return msg(msgEl, signUpError.message, false);
+      // Try sign in again after sign up
+      const retry = await sb.auth.signInWithPassword({ email, password: DEMO_PASSWORD });
+      if (retry.error) return msg(msgEl, retry.error.message, false);
+    } else if (error) {
+      return msg(msgEl, error.message, false);
     }
 
-    const { data, error } = await sb.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: $('#full_name').value.trim(),
-          student_code: $('#student_code').value.trim(),
-        },
-      },
-    });
-    if (error) return msg($('#msg'), error.message, false);
-    if (data.session) return (location.href = 'dashboard.html');
-    msg($('#msg'), 'Account created. Check your email to confirm, then log in.');
+    return (location.href = 'dashboard.html');
   };
 }
 
@@ -173,13 +141,19 @@ async function initDashboard() {
   };
 
   $('#req-form').onsubmit = async (e) => {
+    const submitBtn = $('#req-form').querySelector('button[type="submit"]');
     e.preventDefault();
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Sending...';
+
     const { data, error } = await sb.rpc('create_borrow_request', {
       p_equipment_id: Number($('#req-form').dataset.eq),
       p_purpose: $('#req-purpose').value.trim(),
       p_days: Number($('#req-days').value),
     });
     $('#req-dialog').close();
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Send request';
     if (error) return alert(errText(error));
     $('#req-purpose').value = '';
     alert(data === 'PENDING'
@@ -204,7 +178,7 @@ async function initDashboard() {
     const { data, error } = await query;
     if (error) return msg($('#msg'), errText(error), false);
 
-    // Show who currently holds each device (FR-04)
+    // Show who currently holds each device
     const holderIds = [...new Set(data.map((e) => e.current_holder).filter(Boolean))];
     const names = {};
     if (holderIds.length) {
@@ -219,16 +193,16 @@ async function initDashboard() {
         <span class="badge ${e.status.toLowerCase()}">${esc(e.status)}</span>
         ${e.status === 'IN_USE'
           ? `<p>With ${esc(names[e.current_holder] || 'someone')} · due ${fmt(e.due_date)}</p>` : ''}
-        ${e.status === 'RESERVED'
-          ? `<p>Reserved for ${esc(names[e.current_holder] || 'someone')} · waiting for pickup</p>` : ''}
         ${e.status === 'AVAILABLE'
           ? `<p><button class="req-btn" data-id="${e.id}" data-name="${esc(e.name)}">Request</button></p>` : ''}
+        ${e.status === 'REPAIR'
+          ? `<p class="muted">Under repair — not available for request.</p>` : ''}
       </article>`).join('') : '<p>No equipment found.</p>';
   }
 }
 
 // ============================================================
-// PAGE: my requests & notifications (my-requests.html)  FR-05, FR-08, NFR-08
+// PAGE: my requests (my-requests.html)
 // ============================================================
 async function initMyRequests() {
   const me = await guard();
@@ -246,66 +220,28 @@ async function initMyRequests() {
         <p class="muted">${esc(r.purpose)} · ${r.days} day(s) · requested ${fmt(r.created_at)}</p>
         <span class="badge ${r.status.toLowerCase()}">${r.status}</span>
         ${r.due_date ? `<p>Return by ${fmt(r.due_date)}</p>` : ''}
-        ${r.status === 'APPROVED' && r.approved_at
-          ? `<p>Reserved for you. Pick it up before ${fmt(pickupDeadline(r.approved_at))}.</p>` : ''}
-        ${r.status === 'APPROVED'
-          ? `<p><button class="receive-btn" data-id="${r.id}">Scan QR to receive</button></p>` : ''}
-        ${r.status === 'PENDING' || r.status === 'APPROVED'
-          ? `<p><button class="danger cancel-btn" data-id="${r.id}">Cancel request</button></p>` : ''}
       </article>`).join('') || '<p>No requests yet.</p>';
   }
 
-  async function loadNotes() {
-    const { data } = await sb.from('notifications').select('*')
-      .eq('user_id', me.id).order('created_at', { ascending: false }).limit(20);
-    $('#notes').innerHTML = (data || []).map((n) =>
-      `<li class="${n.is_read ? '' : 'unread'}">${esc(n.message)} <small>${fmt(n.created_at)}</small></li>`
-    ).join('') || '<li>No notifications.</li>';
-    await sb.from('notifications').update({ is_read: true })
-      .eq('user_id', me.id).eq('is_read', false);
-  }
-
-  $('#requests').onclick = async (ev) => {
-    const c = ev.target.closest('.cancel-btn');
-    if (c) {
-      if (!confirm('Cancel this request?')) return;
-      const { error } = await sb.rpc('cancel_request', { p_request_id: Number(c.dataset.id) });
-      if (error) alert(errText(error));
-      return loadRequests();
-    }
-    const b = ev.target.closest('.receive-btn');
-    if (!b) return;
-    scanQR(async (code) => {
-      const { error } = await sb.rpc('confirm_handover', {
-        p_request_id: Number(b.dataset.id),
-        p_qr: code,
-      });
-      alert(error ? errText(error) : 'Device received! Please return it by the due date.');
-      loadRequests();
-    });
-  };
-
   sb.channel('my-requests')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'borrow_requests' }, loadRequests)
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, loadNotes)
     .subscribe();
 
   await loadRequests();
-  await loadNotes();
 }
 
 // ============================================================
-// PAGE: custodian panel (custodian.html)  FR-03, FR-07, FR-10
+// PAGE: custodian panel (custodian.html)
 // ============================================================
 async function initCustodian() {
-  const me = await guard(['CUSTODIAN', 'ADMIN']);
+  const me = await guard(['CUSTODIAN']);
   if (!me) return;
 
   $('#reg-form').onsubmit = registerEquipment;
   $('#pending').onclick = onDecision;
-  $('#approved').onclick = onCancelReservation;
-  $('#equipment').onclick = onMarkRepaired;
-  $('#scan-return').onclick = scanReturn;
+  $('#approved').onclick = onHandover;
+  $('#equipment').onclick = onEquipmentAction;
+  $('#return-form').onsubmit = processReturn;
 
   sb.channel('custodian')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'borrow_requests' }, () => {
@@ -318,34 +254,32 @@ async function initCustodian() {
   await loadPending();
   await loadApproved();
   await loadEquipment();
+  await loadReturnOptions();
 }
 
 async function registerEquipment(e) {
   e.preventDefault();
+  const btn = e.target.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  btn.textContent = 'Registering...';
+
   const { data: eq, error } = await sb.from('equipment').insert({
     name: $('#eq-name').value.trim(),
     category: $('#eq-category').value.trim(),
     serial_no: $('#eq-serial').value.trim(),
     status: $('#eq-status').value,
   }).select().single();
+  btn.disabled = false;
+  btn.textContent = 'Register';
+
   if (error) return alert(errText(error));
-
-  const code = 'HA-' + crypto.randomUUID();
-  const { error: qrErr } = await sb.from('equipment_qr').insert({ equipment_id: eq.id, qr_code: code });
-  if (qrErr) return alert(errText(qrErr));
-
-  const qr = qrcode(0, 'M');
-  qr.addData(code);
-  qr.make();
-  $('#qr-out').innerHTML = `<h3>QR for ${esc(eq.name)}</h3>${qr.createImgTag(5)}
-    <p class="muted">Print this and stick it on the device.</p>`;
   e.target.reset();
   loadEquipment();
 }
 
 async function loadPending() {
   const { data, error } = await sb.from('borrow_requests')
-    .select('*, equipment(name), borrower:profiles!borrower_id(full_name, trust_score)')
+    .select('*, equipment(name), borrower:profiles!borrower_id(full_name)')
     .eq('status', 'PENDING')
     .order('created_at');
   if (error) return alert(errText(error));
@@ -353,8 +287,7 @@ async function loadPending() {
   $('#pending').innerHTML = data.length ? data.map((r) => `
     <article class="card">
       <h3>${esc(r.equipment?.name)}</h3>
-      <p>${esc(r.borrower?.full_name)} · trust score <b>${r.borrower?.trust_score}</b>/100</p>
-      <p class="muted">Purpose: ${esc(r.purpose)} · ${r.days} day(s)</p>
+      <p>${esc(r.borrower?.full_name)} · Purpose: ${esc(r.purpose)} · ${r.days} day(s)</p>
       <button data-id="${r.id}" data-approve="true">Approve</button>
       <button class="danger" data-id="${r.id}" data-approve="false">Reject</button>
     </article>`).join('') : '<p>No pending requests.</p>';
@@ -363,17 +296,19 @@ async function loadPending() {
 async function onDecision(ev) {
   const b = ev.target.closest('button[data-id]');
   if (!b) return;
+  b.disabled = true;
   const { error } = await sb.rpc('decide_request', {
     p_request_id: Number(b.dataset.id),
     p_approve: b.dataset.approve === 'true',
   });
+  b.disabled = false;
   if (error) alert(errText(error));
   loadPending();
   loadApproved();
   loadEquipment();
 }
 
-// Approved requests: the device is RESERVED and waiting for the borrower to scan its QR code.
+// Approved requests: custodian hands over the device (no QR).
 async function loadApproved() {
   const { data, error } = await sb.from('borrow_requests')
     .select('*, equipment(name), borrower:profiles!borrower_id(full_name)')
@@ -384,120 +319,149 @@ async function loadApproved() {
   $('#approved').innerHTML = data.length ? data.map((r) => `
     <article class="card">
       <h3>${esc(r.equipment?.name)}</h3>
-      <p>Reserved for ${esc(r.borrower?.full_name)}</p>
-      <p class="muted">${r.approved_at ? `Pick up before ${fmt(pickupDeadline(r.approved_at))}` : ''}</p>
-      <button class="danger" data-cancel="${r.id}">Cancel reservation</button>
-    </article>`).join('') : '<p>Nothing is waiting for pickup.</p>';
+      <p>Approved for ${esc(r.borrower?.full_name)} · ${r.days} day(s)</p>
+      <button data-id="${r.id}" data-handover="true">Гардуулах (Hand over)</button>
+    </article>`).join('') : '<p>Nothing waiting for handover.</p>';
 }
 
-async function onCancelReservation(ev) {
-  const b = ev.target.closest('button[data-cancel]');
+async function onHandover(ev) {
+  const b = ev.target.closest('button[data-id]');
   if (!b) return;
-  if (!confirm('Cancel this reservation and release the device?')) return;
-  const { error } = await sb.rpc('cancel_request', { p_request_id: Number(b.dataset.cancel) });
+  b.disabled = true;
+  const { error } = await sb.rpc('handover', { p_request_id: Number(b.dataset.id) });
+  b.disabled = false;
   if (error) alert(errText(error));
+  loadPending();
   loadApproved();
   loadEquipment();
 }
 
+async function loadReturnOptions() {
+  const { data } = await sb.from('equipment')
+    .select('id, name, serial_no, status')
+    .eq('status', 'IN_USE')
+    .order('name');
+  const sel = $('#ret-eq');
+  sel.innerHTML = (data || []).map((e) =>
+    `<option value="${e.id}">${esc(e.name)} · SN ${esc(e.serial_no)}</option>`
+  ).join('') || '<option value="">No devices checked out</option>';
+}
+
 async function loadEquipment() {
   const { data } = await sb.from('equipment')
-    .select('*, equipment_qr(qr_code)')
+    .select('*')
     .order('created_at', { ascending: false });
 
   $('#equipment').innerHTML = (data || []).map((e) => {
-    const row = Array.isArray(e.equipment_qr) ? e.equipment_qr[0] : e.equipment_qr;
-    let qrImg = '';
-    if (row?.qr_code) {
-      const q = qrcode(0, 'M');
-      q.addData(row.qr_code);
-      q.make();
-      qrImg = q.createImgTag(3);
+    let actions = '';
+    if (e.status === 'IN_USE') {
+      actions = `<button data-id="${e.id}" data-return="true">Хүлээн авах (Receive return)</button>`;
+    } else if (e.status === 'REPAIR') {
+      actions = `<button data-id="${e.id}" data-fixed="true">Mark repaired</button>`;
     }
     return `
       <article class="card">
         <h3>${esc(e.name)}</h3>
         <p class="muted">${esc(e.category)} · SN ${esc(e.serial_no)}</p>
         <span class="badge ${e.status.toLowerCase()}">${esc(e.status)}</span>
-        ${e.status === 'REPAIR' ? `<p><button data-fixed="${e.id}">Mark repaired</button></p>` : ''}
-        <div class="qr">${qrImg}</div>
+        ${e.status === 'IN_USE' ? `<p>With holder · due ${fmt(e.due_date)}</p>` : ''}
+        ${actions ? `<p>${actions}</p>` : ''}
       </article>`;
   }).join('') || '<p>No equipment registered yet.</p>';
+
+  await loadReturnOptions();
 }
 
-async function onMarkRepaired(ev) {
-  const b = ev.target.closest('[data-fixed]');
+async function onEquipmentAction(ev) {
+  const b = ev.target.closest('button[data-id]');
   if (!b) return;
-  const { error } = await sb.from('equipment').update({ status: 'AVAILABLE' }).eq('id', b.dataset.fixed);
-  if (error) alert(errText(error));
-}
 
-function scanReturn() {
-  scanQR(async (code) => {
-    const damaged = confirm('Is the device damaged or missing accessories?\nOK = yes, Cancel = no');
-    const note = prompt('Condition note (optional):') || '';
-    const { data, error } = await sb.rpc('process_return', {
-      p_qr: code,
-      p_note: note,
-      p_damaged: damaged,
+  if (b.dataset.return) {
+    b.disabled = true;
+    const { error } = await sb.rpc('process_return', {
+      p_equipment_id: Number(b.dataset.id),
+      p_note: '',
+      p_damaged: false,
     });
-    alert(error ? errText(error) : `Return recorded. New device status: ${data}`);
+    b.disabled = false;
+    if (error) alert(errText(error));
     loadEquipment();
     loadPending();
+    loadApproved();
+    return;
+  }
+
+  if (b.dataset.fixed) {
+    b.disabled = true;
+    const { error } = await sb.from('equipment').update({ status: 'AVAILABLE' }).eq('id', b.dataset.fixed);
+    b.disabled = false;
+    if (error) alert(errText(error));
+    loadEquipment();
+  }
+}
+
+async function processReturn(e) {
+  e.preventDefault();
+  const btn = e.target.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  btn.textContent = 'Recording...';
+
+  const equipmentId = Number($('#ret-eq').value);
+  const note = $('#ret-note').value.trim();
+  const damaged = $('#ret-damaged').checked;
+
+  const { error } = await sb.rpc('process_return', {
+    p_equipment_id: equipmentId,
+    p_note: note,
+    p_damaged: damaged,
   });
+  btn.disabled = false;
+  btn.textContent = 'Receive return';
+
+  if (error) return alert(errText(error));
+  alert('Return recorded.');
+  e.target.reset();
+  loadEquipment();
+  loadPending();
+  loadApproved();
+  await loadReturnOptions();
 }
 
 // ============================================================
-// PAGE: admin (admin.html)  FR-02, FR-14
+// PAGE: history (history.html)
 // ============================================================
-async function initAdmin() {
-  if (!(await guard(['ADMIN']))) return;
+async function initHistory() {
+  const me = await guard();
+  if (!me) return;
 
-  const count = async (builder) => {
-    const { count } = await builder;
-    return count ?? 0;
-  };
-  const [total, inUse, pending, users] = await Promise.all([
-    count(sb.from('equipment').select('*', { count: 'exact', head: true })),
-    count(sb.from('equipment').select('*', { count: 'exact', head: true }).eq('status', 'IN_USE')),
-    count(sb.from('borrow_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING')),
-    count(sb.from('profiles').select('*', { count: 'exact', head: true })),
-  ]);
-  $('#stats').innerHTML = `
-    <div class="stat">${total}<span>Equipment items</span></div>
-    <div class="stat">${inUse}<span>Currently borrowed</span></div>
-    <div class="stat">${pending}<span>Pending requests</span></div>
-    <div class="stat">${users}<span>Registered users</span></div>`;
+  const isStaff = me.role === 'CUSTODIAN';
 
-  async function loadUsers() {
-    const { data } = await sb.from('profiles').select('*').order('full_name');
-    $('#users').innerHTML = (data || []).map((p) => `
-      <tr data-id="${p.id}">
-        <td>${esc(p.full_name)}<br><small>${esc(p.email)}</small></td>
-        <td>${esc(p.student_code || '—')}</td>
-        <td>
-          <select class="role">
-            ${['BORROWER', 'CUSTODIAN', 'ADMIN'].map((r) =>
-              `<option ${r === p.role ? 'selected' : ''}>${r}</option>`).join('')}
-          </select>
-        </td>
-        <td>${p.trust_score}</td>
-        <td><label><input type="checkbox" class="susp" ${p.is_suspended ? 'checked' : ''}> suspended</label></td>
-      </tr>`).join('');
+  async function load() {
+    let query = sb.from('transactions')
+      .select('*, equipment(name), borrower:profiles!borrower_id(full_name)')
+      .order('created_at', { ascending: false });
+    if (!isStaff) {
+      query = query.eq('borrower_id', me.id);
+    }
+
+    const { data, error } = await query;
+    if (error) return msg($('#msg'), errText(error), false);
+
+    $('#history').innerHTML = (data || []).map((t) => `
+      <tr>
+        <td>${fmt(t.created_at)}</td>
+        <td>${esc(t.equipment?.name)}</td>
+        <td>${esc(t.borrower?.full_name)}</td>
+        <td>${esc(t.type)}</td>
+        <td>${esc(t.condition_note || '')}</td>
+      </tr>`).join('') || '<tr><td colspan="5">No transactions yet.</td></tr>';
   }
 
-  $('#users').onchange = async (ev) => {
-    const row = ev.target.closest('tr');
-    if (!row) return;
-    const { error } = await sb.from('profiles').update({
-      role: row.querySelector('.role').value,
-      is_suspended: row.querySelector('.susp').checked,
-    }).eq('id', row.dataset.id);
-    if (error) alert(errText(error));
-    loadUsers();
-  };
+  sb.channel('history')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, load)
+    .subscribe();
 
-  await loadUsers();
+  await load();
 }
 
 // ---------- Start the page ----------
@@ -506,6 +470,6 @@ const pages = {
   dashboard: initDashboard,
   'my-requests': initMyRequests,
   custodian: initCustodian,
-  admin: initAdmin,
+  history: initHistory,
 };
 if (pages[page]) pages[page]();

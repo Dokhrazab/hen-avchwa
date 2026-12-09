@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Хэн авчваа: Admin</title>
+  <title>Хэн авчваа: History</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body data-page="admin">
+<body data-page="history">
   <header class="topbar">
     <a class="brand" href="dashboard.html">Хэн авчваа</a>
     <nav>
       <a href="dashboard.html">Equipment</a>
       <a href="my-requests.html">My requests</a>
-      <a href="custodian.html" data-roles="CUSTODIAN,ADMIN">Custodian</a>
-      <a href="admin.html" data-roles="ADMIN">Admin</a>
+      <a href="custodian.html" data-roles="CUSTODIAN">Custodian</a>
+      <a href="history.html">History</a>
     </nav>
     <span id="who"></span>
     <button onclick="logout()">Log out</button>
@@ -21,17 +21,13 @@
 
   <main>
     <section>
-      <h2>Overview</h2>
-      <div id="stats" class="stats"></div>
-    </section>
-
-    <section>
-      <h2>Users, roles and access</h2>
+      <h2>Transaction history</h2>
+      <p class="msg" id="msg"></p>
       <table>
         <thead>
-          <tr><th>Name</th><th>Student code</th><th>Role</th><th>Trust score</th><th>Access</th></tr>
+          <tr><th>Time</th><th>Equipment</th><th>Borrower</th><th>Type</th><th>Note</th></tr>
         </thead>
-        <tbody id="users"></tbody>
+        <tbody id="history"></tbody>
       </table>
     </section>
   </main>

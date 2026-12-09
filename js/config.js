@@ -5,5 +5,6 @@
 const SUPABASE_URL = 'https://rwoidlbqnlymsmhwyocg.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_l7WZm8P2M_GdhaQwiO2XJA_SRkjrTk1';
 
-// Only this email domain can register (FR-01)
-const SCHOOL_EMAIL_DOMAIN = '@student.edu.mn';
+// Demo mode: any password is accepted and ignored.
+// Used for both sign-in and sign-up so the demo needs no email confirmation.
+const DEMO_PASSWORD = 'demo';

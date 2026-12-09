@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Хэн авчваа: Custodian</title>
   <link rel="stylesheet" href="css/style.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 </head>
 <body data-page="custodian">
   <header class="topbar">
@@ -14,19 +12,14 @@
     <nav>
       <a href="dashboard.html">Equipment</a>
       <a href="my-requests.html">My requests</a>
-      <a href="custodian.html" data-roles="CUSTODIAN,ADMIN">Custodian</a>
-      <a href="admin.html" data-roles="ADMIN">Admin</a>
+      <a href="custodian.html" data-roles="CUSTODIAN">Custodian</a>
+      <a href="history.html">History</a>
     </nav>
     <span id="who"></span>
     <button onclick="logout()">Log out</button>
   </header>
 
   <main>
-    <div id="scanner" hidden>
-      <div id="reader"></div>
-      <button onclick="stopScanner()">Cancel scan</button>
-    </div>
-
     <section>
       <h2>Register equipment</h2>
       <form id="reg-form" class="panel">
@@ -39,14 +32,24 @@
             <option value="REPAIR">Under repair</option>
           </select>
         </label>
-        <button type="submit">Register and generate QR</button>
+        <button type="submit">Register</button>
       </form>
-      <div id="qr-out"></div>
     </section>
 
     <section>
       <h2>Receive a returned device</h2>
-      <button id="scan-return">Scan returned device</button>
+      <form id="return-form" class="panel">
+        <label>Equipment
+          <select id="ret-eq" required></select>
+        </label>
+        <label>Condition note
+          <input id="ret-note" placeholder="Optional note">
+        </label>
+        <label>
+          <input type="checkbox" id="ret-damaged"> Damaged / missing accessories
+        </label>
+        <button type="submit">Receive return</button>
+      </form>
     </section>
 
     <section>
@@ -55,7 +58,7 @@
     </section>
 
     <section>
-      <h2>Waiting for pickup</h2>
+      <h2>Approved (ready to hand over)</h2>
       <div id="approved" class="grid"></div>
     </section>
 

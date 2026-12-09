@@ -12,25 +12,15 @@
     <p class="sub">Lab equipment lending for students and staff</p>
 
     <form id="auth-form" class="panel">
-      <label>School email
-        <input id="email" type="email" placeholder="b25xxxxxxx@student.edu.mn" required>
+      <label>Username
+        <input id="username" type="text" placeholder="custodian" required>
       </label>
-      <label>Password
-        <input id="password" type="password" minlength="6" required>
+      <label>Password (any value works in demo)
+        <input id="password" type="password" placeholder="demo">
       </label>
-      <div class="signup-only" hidden>
-        <label>Full name
-          <input id="full_name" placeholder="Bat-Erdene Bold">
-        </label>
-        <label>Student code
-          <input id="student_code" placeholder="B252270074">
-        </label>
-      </div>
       <button id="submit" type="submit">Log in</button>
       <p class="msg" id="msg"></p>
     </form>
-
-    <button id="toggle" class="link">No account? Sign up</button>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>

@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Хэн авчваа: My requests</title>
   <link rel="stylesheet" href="css/style.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body data-page="my-requests">
   <header class="topbar">
@@ -13,27 +12,17 @@
     <nav>
       <a href="dashboard.html">Equipment</a>
       <a href="my-requests.html">My requests</a>
-      <a href="custodian.html" data-roles="CUSTODIAN,ADMIN">Custodian</a>
-      <a href="admin.html" data-roles="ADMIN">Admin</a>
+      <a href="custodian.html" data-roles="CUSTODIAN">Custodian</a>
+      <a href="history.html">History</a>
     </nav>
     <span id="who"></span>
     <button onclick="logout()">Log out</button>
   </header>
 
   <main>
-    <div id="scanner" hidden>
-      <div id="reader"></div>
-      <button onclick="stopScanner()">Cancel scan</button>
-    </div>
-
     <section>
       <h2>My requests</h2>
       <div id="requests" class="grid"></div>
-    </section>
-
-    <section>
-      <h2>Notifications</h2>
-      <ul id="notes" class="notes"></ul>
     </section>
   </main>
 
