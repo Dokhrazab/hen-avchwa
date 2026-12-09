@@ -104,6 +104,12 @@ async function guard(allowedRoles) {
   document.querySelectorAll('[data-roles]').forEach((el) => {
     if (!el.dataset.roles.split(',').includes(p.role)) el.remove();
   });
+  // Хариуцагч / админд "Төхөөрөмж" болон "Миний хүсэлтүүд" холбоосыг нууна
+  if (['CUSTODIAN', 'ADMIN'].includes(p.role)) {
+    document.querySelectorAll('nav a[href="dashboard.html"], nav a[href="my-requests.html"]')
+      .forEach((el) => el.remove());
+    document.querySelectorAll('.brand').forEach((el) => (el.href = 'custodian.html'));
+  }
   return p;
 }
 
@@ -121,8 +127,11 @@ window.logout = logout;
 async function initLogin() {
   const { data: { user } } = await sb.auth.getUser();
   if (user) {
-    const { data } = await sb.from('profiles').select('id').eq('id', user.id).maybeSingle();
-    if (data) return (location.href = 'dashboard.html');
+    const { data } = await sb.from('profiles').select('id, role').eq('id', user.id).maybeSingle();
+    if (data) {
+      // Хариуцагч өөрийн самбар руу, зээлэгч төхөөрөмжийн жагсаалт руу
+      return (location.href = ['CUSTODIAN', 'ADMIN'].includes(data.role) ? 'custodian.html' : 'dashboard.html');
+    }
   }
 
   $('#auth-form').onsubmit = async (e) => {
@@ -168,17 +177,22 @@ async function initLogin() {
       return msg(msgEl, errText(error), false);
     }
 
-    return (location.href = 'dashboard.html');
+    // Нэвтэрсний дараа эрхээр нь зөв хуудас руу явуулна
+    const { data: { user: u } } = await sb.auth.getUser();
+    const { data: prof } = await sb.from('profiles').select('role').eq('id', u.id).maybeSingle();
+    return (location.href = ['CUSTODIAN', 'ADMIN'].includes(prof?.role) ? 'custodian.html' : 'dashboard.html');
   };
 }
 
 // ============================================================
 // ХУУДАС: төхөөрөмжийн жагсаалт (dashboard.html)  FR-04, FR-05
+// Зөвхөн зээлэгчид зориулсан. Хариуцагчийг өөрийн самбар руу чиглүүлнэ.
 // ============================================================
 async function initDashboard() {
   const me = await guard();
   if (!me) return;
   const isStaff = ['CUSTODIAN', 'ADMIN'].includes(me.role);
+  if (isStaff) return location.replace('custodian.html');
 
   const search = $('#search');
   const filter = $('#filter');
@@ -247,7 +261,7 @@ async function initDashboard() {
         <span class="badge ${e.status.toLowerCase()}">${esc(st(e.status))}</span>
         ${e.status === 'IN_USE'
           ? `<p>Эзэмшигч: ${esc(names[e.current_holder] || 'тодорхойгүй')} · буцаах хугацаа ${fmt(e.due_date)}</p>` : ''}
-        ${e.status === 'AVAILABLE' && !isStaff
+        ${e.status === 'AVAILABLE'
           ? `<p><button class="req-btn" data-id="${e.id}" data-name="${esc(e.name)}">Хүсэлт илгээх</button></p>` : ''}
         ${e.status === 'REPAIR'
           ? `<p class="muted">Засварт байгаа тул хүсэлт илгээх боломжгүй.</p>` : ''}
@@ -257,10 +271,12 @@ async function initDashboard() {
 
 // ============================================================
 // ХУУДАС: миний хүсэлтүүд (my-requests.html)
+// Зөвхөн зээлэгчид зориулсан. Хариуцагчийг өөрийн самбар руу чиглүүлнэ.
 // ============================================================
 async function initMyRequests() {
   const me = await guard();
   if (!me) return;
+  if (['CUSTODIAN', 'ADMIN'].includes(me.role)) return location.replace('custodian.html');
 
   async function loadRequests() {
     const { data } = await sb.from('borrow_requests')
