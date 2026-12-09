@@ -55,7 +55,7 @@ const fmt = (d) => {
 const errText = (e) => {
   const m = e?.message || '';
   for (const [key, text] of ERR_MN) if (m.includes(key)) return text;
-  return 'Алдаа гарлаа. Дахин оролдоно уу.';
+  return 'Алдаа гарлаа: ' + m;
 };
 
 const msg = (el, text, ok = true) => {
