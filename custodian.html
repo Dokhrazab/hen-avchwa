@@ -1,69 +1,69 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="mn">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Хэн авчваа: Custodian</title>
+  <title>Хэн авчваа: Хариуцагч</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-page="custodian">
   <header class="topbar">
     <a class="brand" href="dashboard.html">Хэн авчваа</a>
     <nav>
-      <a href="dashboard.html">Equipment</a>
-      <a href="my-requests.html">My requests</a>
-      <a href="custodian.html" data-roles="CUSTODIAN">Custodian</a>
-      <a href="history.html">History</a>
+      <a href="dashboard.html">Төхөөрөмж</a>
+      <a href="my-requests.html">Миний хүсэлтүүд</a>
+      <a href="custodian.html" data-roles="CUSTODIAN">Хариуцагч</a>
+      <a href="history.html">Түүх</a>
     </nav>
     <span id="who"></span>
-    <button onclick="logout()">Log out</button>
+    <button onclick="logout()">Гарах</button>
   </header>
 
   <main>
     <section>
-      <h2>Register equipment</h2>
+      <h2>Төхөөрөмж бүртгэх</h2>
       <form id="reg-form" class="panel">
-        <label>Name <input id="eq-name" required placeholder="Arduino Uno starter kit"></label>
-        <label>Category <input id="eq-category" required placeholder="Microcontroller"></label>
-        <label>Serial number <input id="eq-serial" required placeholder="SN-0042"></label>
-        <label>Initial status
+        <label>Нэр <input id="eq-name" required placeholder="Arduino Uno иж бүрдэл"></label>
+        <label>Ангилал <input id="eq-category" required placeholder="Микроконтроллер"></label>
+        <label>Цуврал дугаар <input id="eq-serial" required placeholder="SN-0042"></label>
+        <label>Анхны төлөв
           <select id="eq-status">
-            <option value="AVAILABLE">Available</option>
-            <option value="REPAIR">Under repair</option>
+            <option value="AVAILABLE">Боломжтой</option>
+            <option value="REPAIR">Засварт</option>
           </select>
         </label>
-        <button type="submit">Register</button>
+        <button type="submit">Бүртгэх</button>
       </form>
     </section>
 
     <section>
-      <h2>Receive a returned device</h2>
+      <h2>Буцаасан төхөөрөмж хүлээн авах</h2>
       <form id="return-form" class="panel">
-        <label>Equipment
+        <label>Төхөөрөмж
           <select id="ret-eq" required></select>
         </label>
-        <label>Condition note
-          <input id="ret-note" placeholder="Optional note">
+        <label>Байдлын тэмдэглэл
+          <input id="ret-note" placeholder="Заавал биш">
         </label>
         <label>
-          <input type="checkbox" id="ret-damaged"> Damaged / missing accessories
+          <input type="checkbox" id="ret-damaged"> Эвдэрсэн / дагалдах хэрэгсэл дутуу
         </label>
-        <button type="submit">Receive return</button>
+        <button type="submit">Буцаалт хүлээн авах</button>
       </form>
     </section>
 
     <section>
-      <h2>Pending requests</h2>
+      <h2>Хүлээгдэж буй хүсэлтүүд</h2>
       <div id="pending" class="grid"></div>
     </section>
 
     <section>
-      <h2>Approved (ready to hand over)</h2>
+      <h2>Батлагдсан (гардуулахад бэлэн)</h2>
       <div id="approved" class="grid"></div>
     </section>
 
     <section>
-      <h2>All equipment</h2>
+      <h2>Бүх төхөөрөмж</h2>
       <div id="equipment" class="grid"></div>
     </section>
   </main>

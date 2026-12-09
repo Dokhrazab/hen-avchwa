@@ -1,46 +1,88 @@
 // ============================================================
-// Хэн авчваа: shared logic for every page.
-// Each page sets <body data-page="..."> and this file runs the matching init function.
+// Хэн авчваа: бүх хуудсанд нийтлэг ажиллах логик.
+// Хуудас бүр <body data-page="..."> тохируулах ба энэ файл тохирох init функцийг ажиллуулна.
 // ============================================================
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const page = document.body.dataset.page;
 
-// ---------- Helpers ----------
+// ---------- Монгол орчуулга (өгөгдлийн сангийн утга өөрчлөгдөхгүй, зөвхөн харуулахад) ----------
+const STATUS_MN = {
+  AVAILABLE: 'Боломжтой',
+  IN_USE: 'Ашиглагдаж буй',
+  REPAIR: 'Засварт',
+  PENDING: 'Хүлээгдэж буй',
+  APPROVED: 'Батлагдсан',
+  REJECTED: 'Татгалзсан',
+  COMPLETED: 'Дууссан',
+};
+const ROLE_MN = { BORROWER: 'Зээлэгч', CUSTODIAN: 'Хариуцагч', ADMIN: 'Админ' };
+const TYPE_MN = { HANDOVER: 'Гардуулсан', RETURN: 'Буцаасан' };
+const st = (s) => STATUS_MN[s] || s;
+
+// Өгөгдлийн сангаас ирэх англи алдааг монгол болгоно
+const ERR_MN = [
+  ['Staff only', 'Зөвхөн хариуцагч энэ үйлдлийг хийж чадна.'],
+  ['Request is not pending', 'Энэ хүсэлт хүлээгдэж буй төлөвтэй биш байна.'],
+  ['Request is not approved', 'Энэ хүсэлт батлагдаагүй байна.'],
+  ['Request not found', 'Хүсэлт олдсонгүй.'],
+  ['Device is no longer available', 'Төхөөрөмж одоо боломжгүй байна.'],
+  ['Equipment not found', 'Төхөөрөмж олдсонгүй.'],
+  ['This device is not checked out', 'Энэ төхөөрөмж зээлэгдээгүй байна.'],
+  ['Purpose is required', 'Зорилгоо бичнэ үү.'],
+  ['Days must be between 1 and 7', 'Хоногийн тоо 1-ээс 7 хооронд байх ёстой.'],
+  ['suspended', 'Таны эрх хаагдсан байна.'],
+  ['duplicate key', 'Энэ цуврал дугаар аль хэдийн бүртгэгдсэн байна.'],
+  ['permission denied', 'Хандах эрх хүрэлцэхгүй байна.'],
+  ['row-level security', 'Хандах эрх хүрэлцэхгүй байна.'],
+  ['Email not confirmed', 'Имэйл баталгаажаагүй байна. Supabase дээр "Confirm email"-ийг унтраана уу.'],
+  ['rate limit', 'Хэт олон оролдлого хийлээ. Түр хүлээгээд дахин оролдоно уу.'],
+  ['Failed to fetch', 'Сүлжээний алдаа. Интернэт холболтоо шалгана уу.'],
+];
+
+// ---------- Туслах функцүүд ----------
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (d) => (d ? new Date(d).toLocaleString() : '—');
-const errText = (e) => e?.message || 'Something went wrong';
+
+const pad = (n) => String(n).padStart(2, '0');
+const fmt = (d) => {
+  if (!d) return '—';
+  const t = new Date(d);
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+};
+
+const errText = (e) => {
+  const m = e?.message || '';
+  for (const [key, text] of ERR_MN) if (m.includes(key)) return text;
+  return 'Алдаа гарлаа. Дахин оролдоно уу.';
+};
 
 const msg = (el, text, ok = true) => {
   el.textContent = text;
   el.className = 'msg ' + (ok ? 'ok' : 'err');
 };
 
-// ---------- Auth & roles ----------
+// ---------- Нэвтрэлт ба эрх ----------
 async function getProfile() {
   const { data: { user }, error: userErr } = await sb.auth.getUser();
-  if (userErr || !user) {
-    alert('AUTH ERROR: ' + (userErr?.message || 'No user session'));
-    return null;
-  }
+  if (userErr || !user) return null; // нэвтрээгүй: чимээгүй буцаана, guard нь нэвтрэх хуудас руу чиглүүлнэ
   const { data, error } = await sb.from('profiles')
     .select('*')
     .eq('id', user.id)
     .maybeSingle();
   if (error) {
-    alert('PROFILE ERROR: ' + error.message + ' | code: ' + error.code);
+    alert('Профайл уншихад алдаа гарлаа: ' + errText(error) + ' (код: ' + error.code + ')');
     return null;
   }
   if (!data) {
-    alert('NO PROFILE ROW for user id: ' + user.id + ' email: ' + user.email);
+    alert('Энэ хэрэглэгчийн профайл олдсонгүй. Дахин нэвтэрнэ үү.');
     return null;
   }
   return data;
 }
 
-// Blocks access to a page. Pass an array of allowed roles, or nothing for any logged-in user.
+// Хуудасны хандалтыг хаана. Зөвшөөрөгдсөн эрхүүдийн жагсаалт өгнө, эсвэл юу ч өгөхгүй бол нэвтэрсэн бүгд орно.
 async function guard(allowedRoles) {
   const p = await getProfile();
   if (!p) {
@@ -53,12 +95,12 @@ async function guard(allowedRoles) {
     return null;
   }
   if (allowedRoles && !allowedRoles.includes(p.role)) {
-    alert('You do not have access to this page.');
+    alert('Танд энэ хуудсанд хандах эрх байхгүй байна.');
     location.href = 'dashboard.html';
     return null;
   }
-  if ($('#who')) $('#who').textContent = `${p.full_name} · ${p.role}`;
-  // Hide nav links the user is not allowed to see
+  if ($('#who')) $('#who').textContent = `${p.full_name} · ${ROLE_MN[p.role] || p.role}`;
+  // Хэрэглэгчид харагдах ёсгүй цэсийн холбоосыг нууна
   document.querySelectorAll('[data-roles]').forEach((el) => {
     if (!el.dataset.roles.split(',').includes(p.role)) el.remove();
   });
@@ -72,9 +114,9 @@ async function logout() {
 window.logout = logout;
 
 // ============================================================
-// PAGE: login (index.html)
-// Demo auth: username (any text) + any password.
-// email = sanitized username + "@demo.local", password = DEMO_PASSWORD constant.
+// ХУУДАС: нэвтрэх (index.html)
+// Демо нэвтрэлт: хэрэглэгчийн нэр (дурын текст) + дурын нууц үг.
+// имэйл = цэвэрлэсэн нэр + "@demo.local", нууц үг = DEMO_PASSWORD тогтмол.
 // ============================================================
 async function initLogin() {
   const { data: { user } } = await sb.auth.getUser();
@@ -87,33 +129,43 @@ async function initLogin() {
     e.preventDefault();
     const username = $('#username').value.trim();
     const msgEl = $('#msg');
+    const submitBtn = $('#submit');
 
     if (!username) {
-      return msg(msgEl, 'Please enter a username.', false);
+      return msg(msgEl, 'Хэрэглэгчийн нэрээ оруулна уу.', false);
     }
 
-    // Sanitize username into a safe local-part for the email
+    // Хэрэглэгчийн нэрийг имэйлийн аюулгүй хэсэг болгон цэвэрлэнэ
     const local = username.toLowerCase().replace(/[^a-z0-9-]/g, '');
     if (!local) {
-      return msg(msgEl, 'Username must contain letters, digits, or dashes.', false);
+      return msg(msgEl, 'Хэрэглэгчийн нэр латин үсэг, тоо эсвэл зураас агуулсан байх ёстой.', false);
     }
     const email = local + '@demo.local';
 
-    // Try signing in first; if the user doesn't exist, create them then sign in.
+    submitBtn.disabled = true;
+
+    // Эхлээд нэвтэрч үзнэ. Хэрэглэгч байхгүй бол үүсгээд дахин нэвтэрнэ.
     let { error } = await sb.auth.signInWithPassword({ email, password: DEMO_PASSWORD });
 
-    if (error && error.message.includes('Invalid login')) {
+    if (error && (error.code === 'invalid_credentials' || error.message.includes('Invalid login'))) {
       const { error: signUpError } = await sb.auth.signUp({
         email,
         password: DEMO_PASSWORD,
         options: { data: { full_name: username } },
       });
-      if (signUpError) return msg(msgEl, signUpError.message, false);
-      // Try sign in again after sign up
+      if (signUpError) {
+        submitBtn.disabled = false;
+        return msg(msgEl, errText(signUpError), false);
+      }
+      // Бүртгүүлсний дараа дахин нэвтэрнэ
       const retry = await sb.auth.signInWithPassword({ email, password: DEMO_PASSWORD });
-      if (retry.error) return msg(msgEl, retry.error.message, false);
+      if (retry.error) {
+        submitBtn.disabled = false;
+        return msg(msgEl, errText(retry.error), false);
+      }
     } else if (error) {
-      return msg(msgEl, error.message, false);
+      submitBtn.disabled = false;
+      return msg(msgEl, errText(error), false);
     }
 
     return (location.href = 'dashboard.html');
@@ -121,7 +173,7 @@ async function initLogin() {
 }
 
 // ============================================================
-// PAGE: equipment browser (dashboard.html)  FR-04, FR-05
+// ХУУДАС: төхөөрөмжийн жагсаалт (dashboard.html)  FR-04, FR-05
 // ============================================================
 async function initDashboard() {
   if (!(await guard())) return;
@@ -131,7 +183,7 @@ async function initDashboard() {
   search.oninput = load;
   filter.onchange = load;
 
-  // Clicking "Request" opens the request dialog
+  // "Хүсэлт илгээх" товч дарахад хүсэлтийн цонх нээгдэнэ
   $('#list').onclick = (ev) => {
     const b = ev.target.closest('.req-btn');
     if (!b) return;
@@ -144,7 +196,7 @@ async function initDashboard() {
     const submitBtn = $('#req-form').querySelector('button[type="submit"]');
     e.preventDefault();
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Sending...';
+    submitBtn.textContent = 'Илгээж байна...';
 
     const { data, error } = await sb.rpc('create_borrow_request', {
       p_equipment_id: Number($('#req-form').dataset.eq),
@@ -153,16 +205,16 @@ async function initDashboard() {
     });
     $('#req-dialog').close();
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Send request';
+    submitBtn.textContent = 'Хүсэлт илгээх';
     if (error) return alert(errText(error));
     $('#req-purpose').value = '';
     alert(data === 'PENDING'
-      ? 'Request sent! Track it under "My requests".'
-      : 'Sorry, this item is not available. The request was automatically rejected.');
+      ? 'Хүсэлт илгээгдлээ! "Миний хүсэлтүүд" хэсгээс явцыг нь харна уу.'
+      : 'Уучлаарай, энэ төхөөрөмж боломжгүй байна. Хүсэлт автоматаар татгалзагдлаа.');
     load();
   };
 
-  // Live updates when equipment status changes
+  // Төхөөрөмжийн төлөв өөрчлөгдөхөд шууд шинэчилнэ
   sb.channel('equipment-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment' }, load)
     .subscribe();
@@ -178,7 +230,7 @@ async function initDashboard() {
     const { data, error } = await query;
     if (error) return msg($('#msg'), errText(error), false);
 
-    // Show who currently holds each device
+    // Төхөөрөмжийг одоо хэн эзэмшиж байгааг харуулна
     const holderIds = [...new Set(data.map((e) => e.current_holder).filter(Boolean))];
     const names = {};
     if (holderIds.length) {
@@ -189,20 +241,20 @@ async function initDashboard() {
     $('#list').innerHTML = data.length ? data.map((e) => `
       <article class="card">
         <h3>${esc(e.name)}</h3>
-        <p class="muted">${esc(e.category)} · SN ${esc(e.serial_no)}</p>
-        <span class="badge ${e.status.toLowerCase()}">${esc(e.status)}</span>
+        <p class="muted">${esc(e.category)} · Цуврал ${esc(e.serial_no)}</p>
+        <span class="badge ${e.status.toLowerCase()}">${esc(st(e.status))}</span>
         ${e.status === 'IN_USE'
-          ? `<p>With ${esc(names[e.current_holder] || 'someone')} · due ${fmt(e.due_date)}</p>` : ''}
+          ? `<p>Эзэмшигч: ${esc(names[e.current_holder] || 'тодорхойгүй')} · буцаах хугацаа ${fmt(e.due_date)}</p>` : ''}
         ${e.status === 'AVAILABLE'
-          ? `<p><button class="req-btn" data-id="${e.id}" data-name="${esc(e.name)}">Request</button></p>` : ''}
+          ? `<p><button class="req-btn" data-id="${e.id}" data-name="${esc(e.name)}">Хүсэлт илгээх</button></p>` : ''}
         ${e.status === 'REPAIR'
-          ? `<p class="muted">Under repair — not available for request.</p>` : ''}
-      </article>`).join('') : '<p>No equipment found.</p>';
+          ? `<p class="muted">Засварт байгаа тул хүсэлт илгээх боломжгүй.</p>` : ''}
+      </article>`).join('') : '<p>Төхөөрөмж олдсонгүй.</p>';
   }
 }
 
 // ============================================================
-// PAGE: my requests (my-requests.html)
+// ХУУДАС: миний хүсэлтүүд (my-requests.html)
 // ============================================================
 async function initMyRequests() {
   const me = await guard();
@@ -217,10 +269,10 @@ async function initMyRequests() {
     $('#requests').innerHTML = (data || []).map((r) => `
       <article class="card">
         <h3>${esc(r.equipment?.name)}</h3>
-        <p class="muted">${esc(r.purpose)} · ${r.days} day(s) · requested ${fmt(r.created_at)}</p>
-        <span class="badge ${r.status.toLowerCase()}">${r.status}</span>
-        ${r.due_date ? `<p>Return by ${fmt(r.due_date)}</p>` : ''}
-      </article>`).join('') || '<p>No requests yet.</p>';
+        <p class="muted">${esc(r.purpose)} · ${r.days} хоног · илгээсэн ${fmt(r.created_at)}</p>
+        <span class="badge ${r.status.toLowerCase()}">${esc(st(r.status))}</span>
+        ${r.due_date ? `<p>Буцаах хугацаа: ${fmt(r.due_date)}</p>` : ''}
+      </article>`).join('') || '<p>Одоогоор хүсэлт байхгүй байна.</p>';
   }
 
   sb.channel('my-requests')
@@ -231,10 +283,10 @@ async function initMyRequests() {
 }
 
 // ============================================================
-// PAGE: custodian panel (custodian.html)
+// ХУУДАС: хариуцагчийн самбар (custodian.html)
 // ============================================================
 async function initCustodian() {
-  const me = await guard(['CUSTODIAN']);
+  const me = await guard(['CUSTODIAN', 'ADMIN']);
   if (!me) return;
 
   $('#reg-form').onsubmit = registerEquipment;
@@ -261,16 +313,16 @@ async function registerEquipment(e) {
   e.preventDefault();
   const btn = e.target.querySelector('button[type="submit"]');
   btn.disabled = true;
-  btn.textContent = 'Registering...';
+  btn.textContent = 'Бүртгэж байна...';
 
-  const { data: eq, error } = await sb.from('equipment').insert({
+  const { error } = await sb.from('equipment').insert({
     name: $('#eq-name').value.trim(),
     category: $('#eq-category').value.trim(),
     serial_no: $('#eq-serial').value.trim(),
     status: $('#eq-status').value,
-  }).select().single();
+  });
   btn.disabled = false;
-  btn.textContent = 'Register';
+  btn.textContent = 'Бүртгэх';
 
   if (error) return alert(errText(error));
   e.target.reset();
@@ -287,10 +339,10 @@ async function loadPending() {
   $('#pending').innerHTML = data.length ? data.map((r) => `
     <article class="card">
       <h3>${esc(r.equipment?.name)}</h3>
-      <p>${esc(r.borrower?.full_name)} · Purpose: ${esc(r.purpose)} · ${r.days} day(s)</p>
-      <button data-id="${r.id}" data-approve="true">Approve</button>
-      <button class="danger" data-id="${r.id}" data-approve="false">Reject</button>
-    </article>`).join('') : '<p>No pending requests.</p>';
+      <p>${esc(r.borrower?.full_name)} · Зорилго: ${esc(r.purpose)} · ${r.days} хоног</p>
+      <button data-id="${r.id}" data-approve="true">Батлах</button>
+      <button class="danger" data-id="${r.id}" data-approve="false">Татгалзах</button>
+    </article>`).join('') : '<p>Хүлээгдэж буй хүсэлт байхгүй.</p>';
 }
 
 async function onDecision(ev) {
@@ -308,20 +360,20 @@ async function onDecision(ev) {
   loadEquipment();
 }
 
-// Approved requests: custodian hands over the device (no QR).
+// Батлагдсан хүсэлтүүд: хариуцагч төхөөрөмжийг гардуулна (QR-гүй).
 async function loadApproved() {
   const { data, error } = await sb.from('borrow_requests')
     .select('*, equipment(name), borrower:profiles!borrower_id(full_name)')
     .eq('status', 'APPROVED')
-    .order('approved_at');
+    .order('created_at'); // засвар: өмнө нь байхгүй "approved_at" баганаар эрэмбэлж байсан
   if (error) return alert(errText(error));
 
   $('#approved').innerHTML = data.length ? data.map((r) => `
     <article class="card">
       <h3>${esc(r.equipment?.name)}</h3>
-      <p>Approved for ${esc(r.borrower?.full_name)} · ${r.days} day(s)</p>
-      <button data-id="${r.id}" data-handover="true">Гардуулах (Hand over)</button>
-    </article>`).join('') : '<p>Nothing waiting for handover.</p>';
+      <p>${esc(r.borrower?.full_name)}-д батлагдсан · ${r.days} хоног</p>
+      <button data-id="${r.id}" data-handover="true">Гардуулах</button>
+    </article>`).join('') : '<p>Гардуулахыг хүлээж буй зүйл байхгүй.</p>';
 }
 
 async function onHandover(ev) {
@@ -343,8 +395,8 @@ async function loadReturnOptions() {
     .order('name');
   const sel = $('#ret-eq');
   sel.innerHTML = (data || []).map((e) =>
-    `<option value="${e.id}">${esc(e.name)} · SN ${esc(e.serial_no)}</option>`
-  ).join('') || '<option value="">No devices checked out</option>';
+    `<option value="${e.id}">${esc(e.name)} · Цуврал ${esc(e.serial_no)}</option>`
+  ).join('') || '<option value="">Зээлэгдсэн төхөөрөмж байхгүй</option>';
 }
 
 async function loadEquipment() {
@@ -355,19 +407,19 @@ async function loadEquipment() {
   $('#equipment').innerHTML = (data || []).map((e) => {
     let actions = '';
     if (e.status === 'IN_USE') {
-      actions = `<button data-id="${e.id}" data-return="true">Хүлээн авах (Receive return)</button>`;
+      actions = `<button data-id="${e.id}" data-return="true">Хүлээн авах</button>`;
     } else if (e.status === 'REPAIR') {
-      actions = `<button data-id="${e.id}" data-fixed="true">Mark repaired</button>`;
+      actions = `<button data-id="${e.id}" data-fixed="true">Засварласан</button>`;
     }
     return `
       <article class="card">
         <h3>${esc(e.name)}</h3>
-        <p class="muted">${esc(e.category)} · SN ${esc(e.serial_no)}</p>
-        <span class="badge ${e.status.toLowerCase()}">${esc(e.status)}</span>
-        ${e.status === 'IN_USE' ? `<p>With holder · due ${fmt(e.due_date)}</p>` : ''}
+        <p class="muted">${esc(e.category)} · Цуврал ${esc(e.serial_no)}</p>
+        <span class="badge ${e.status.toLowerCase()}">${esc(st(e.status))}</span>
+        ${e.status === 'IN_USE' ? `<p>Буцаах хугацаа: ${fmt(e.due_date)}</p>` : ''}
         ${actions ? `<p>${actions}</p>` : ''}
       </article>`;
-  }).join('') || '<p>No equipment registered yet.</p>';
+  }).join('') || '<p>Төхөөрөмж бүртгэгдээгүй байна.</p>';
 
   await loadReturnOptions();
 }
@@ -393,7 +445,8 @@ async function onEquipmentAction(ev) {
 
   if (b.dataset.fixed) {
     b.disabled = true;
-    const { error } = await sb.from('equipment').update({ status: 'AVAILABLE' }).eq('id', b.dataset.fixed);
+    // засвар: өмнө нь data-fixed ("true") утгыг id болгон ашиглаж байсан тул ажиллахгүй байв
+    const { error } = await sb.from('equipment').update({ status: 'AVAILABLE' }).eq('id', Number(b.dataset.id));
     b.disabled = false;
     if (error) alert(errText(error));
     loadEquipment();
@@ -404,7 +457,7 @@ async function processReturn(e) {
   e.preventDefault();
   const btn = e.target.querySelector('button[type="submit"]');
   btn.disabled = true;
-  btn.textContent = 'Recording...';
+  btn.textContent = 'Бүртгэж байна...';
 
   const equipmentId = Number($('#ret-eq').value);
   const note = $('#ret-note').value.trim();
@@ -416,10 +469,10 @@ async function processReturn(e) {
     p_damaged: damaged,
   });
   btn.disabled = false;
-  btn.textContent = 'Receive return';
+  btn.textContent = 'Буцаалт хүлээн авах';
 
   if (error) return alert(errText(error));
-  alert('Return recorded.');
+  alert('Буцаалт бүртгэгдлээ.');
   e.target.reset();
   loadEquipment();
   loadPending();
@@ -428,13 +481,13 @@ async function processReturn(e) {
 }
 
 // ============================================================
-// PAGE: history (history.html)
+// ХУУДАС: түүх (history.html)
 // ============================================================
 async function initHistory() {
   const me = await guard();
   if (!me) return;
 
-  const isStaff = me.role === 'CUSTODIAN';
+  const isStaff = ['CUSTODIAN', 'ADMIN'].includes(me.role);
 
   async function load() {
     let query = sb.from('transactions')
@@ -452,9 +505,9 @@ async function initHistory() {
         <td>${fmt(t.created_at)}</td>
         <td>${esc(t.equipment?.name)}</td>
         <td>${esc(t.borrower?.full_name)}</td>
-        <td>${esc(t.type)}</td>
+        <td>${esc(TYPE_MN[t.type] || t.type)}</td>
         <td>${esc(t.condition_note || '')}</td>
-      </tr>`).join('') || '<tr><td colspan="5">No transactions yet.</td></tr>';
+      </tr>`).join('') || '<tr><td colspan="5">Одоогоор түүх байхгүй байна.</td></tr>';
   }
 
   sb.channel('history')
@@ -464,7 +517,7 @@ async function initHistory() {
   await load();
 }
 
-// ---------- Start the page ----------
+// ---------- Хуудсыг эхлүүлэх ----------
 const pages = {
   login: initLogin,
   dashboard: initDashboard,

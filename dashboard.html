@@ -1,33 +1,33 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="mn">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Хэн авчваа: Equipment</title>
+  <title>Хэн авчваа: Төхөөрөмж</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-page="dashboard">
   <header class="topbar">
     <a class="brand" href="dashboard.html">Хэн авчваа</a>
     <nav>
-      <a href="dashboard.html">Equipment</a>
-      <a href="my-requests.html">My requests</a>
-      <a href="custodian.html" data-roles="CUSTODIAN">Custodian</a>
-      <a href="history.html">History</a>
+      <a href="dashboard.html">Төхөөрөмж</a>
+      <a href="my-requests.html">Миний хүсэлтүүд</a>
+      <a href="custodian.html" data-roles="CUSTODIAN">Хариуцагч</a>
+      <a href="history.html">Түүх</a>
     </nav>
     <span id="who"></span>
-    <button onclick="logout()">Log out</button>
+    <button onclick="logout()">Гарах</button>
   </header>
 
   <main>
-    <h2>Find equipment</h2>
+    <h2>Төхөөрөмж хайх</h2>
     <div class="toolbar">
-      <input id="search" type="search" placeholder="Search by name or category">
+      <input id="search" type="search" placeholder="Нэр эсвэл ангиллаар хайх">
       <select id="filter">
-        <option value="">All statuses</option>
-        <option value="AVAILABLE">Available</option>
-        <option value="IN_USE">In use</option>
-        <option value="REPAIR">Under repair</option>
+        <option value="">Бүх төлөв</option>
+        <option value="AVAILABLE">Боломжтой</option>
+        <option value="IN_USE">Ашиглагдаж буй</option>
+        <option value="REPAIR">Засварт</option>
       </select>
     </div>
     <p class="msg" id="msg"></p>
@@ -36,16 +36,16 @@
 
   <dialog id="req-dialog">
     <form id="req-form">
-      <h2 id="req-title">Request equipment</h2>
-      <label>Class or purpose
-        <input id="req-purpose" required placeholder="e.g. Physics lab project">
+      <h2 id="req-title">Төхөөрөмж зээлэх хүсэлт</h2>
+      <label>Хичээл эсвэл зорилго
+        <input id="req-purpose" required placeholder="жишээ нь: Физикийн лабораторийн төсөл">
       </label>
-      <label>Number of days (1 to 7)
+      <label>Хоногийн тоо (1-ээс 7)
         <input id="req-days" type="number" min="1" max="7" value="3" required>
       </label>
       <div class="row">
-        <button type="submit">Send request</button>
-        <button type="button" onclick="document.getElementById('req-dialog').close()">Cancel</button>
+        <button type="submit">Хүсэлт илгээх</button>
+        <button type="button" onclick="document.getElementById('req-dialog').close()">Цуцлах</button>
       </div>
     </form>
   </dialog>

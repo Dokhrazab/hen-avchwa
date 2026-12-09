@@ -1,31 +1,31 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="mn">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Хэн авчваа: History</title>
+  <title>Хэн авчваа: Түүх</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-page="history">
   <header class="topbar">
     <a class="brand" href="dashboard.html">Хэн авчваа</a>
     <nav>
-      <a href="dashboard.html">Equipment</a>
-      <a href="my-requests.html">My requests</a>
-      <a href="custodian.html" data-roles="CUSTODIAN">Custodian</a>
-      <a href="history.html">History</a>
+      <a href="dashboard.html">Төхөөрөмж</a>
+      <a href="my-requests.html">Миний хүсэлтүүд</a>
+      <a href="custodian.html" data-roles="CUSTODIAN">Хариуцагч</a>
+      <a href="history.html">Түүх</a>
     </nav>
     <span id="who"></span>
-    <button onclick="logout()">Log out</button>
+    <button onclick="logout()">Гарах</button>
   </header>
 
   <main>
     <section>
-      <h2>Transaction history</h2>
+      <h2>Зээлийн түүх</h2>
       <p class="msg" id="msg"></p>
       <table>
         <thead>
-          <tr><th>Time</th><th>Equipment</th><th>Borrower</th><th>Type</th><th>Note</th></tr>
+          <tr><th>Цаг</th><th>Төхөөрөмж</th><th>Зээлэгч</th><th>Төрөл</th><th>Тэмдэглэл</th></tr>
         </thead>
         <tbody id="history"></tbody>
       </table>
